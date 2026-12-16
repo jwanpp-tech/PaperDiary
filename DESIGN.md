@@ -1,4 +1,4 @@
-# DESIGN.md — 다이어리 앱 (v1.3)
+# DESIGN.md — 다이어리 앱 (v1.4)
 
 ## 1. 톤
 - 깔끔한 다이어리 느낌. 종이 '흉내'보다 정돈된 화면이 우선
@@ -105,7 +105,7 @@
 ### 6-3. 지출 자동 합계
 - 저장: expense(date, ink_group_id, amount, memo, state)
   - (date, ink_group_id) 유일. 한 줄의 여러 획은 ink_group_id로 묶음
-  - state: RECOGNIZED / NEEDS_CHECK / CONFIRMED (Room TypeConverter로 글자 저장)
+  - state: RECOGNIZED / NEEDS_CHECK / CONFIRMED (Room 기본 enum 이름 저장, PaperBg·WidgetType과 같은 방식)
   - 별도의 confirmed 칸은 만들지 않는다. 확정 여부는 state == CONFIRMED
 - 합계: state != NEEDS_CHECK인 금액의 합 (RECOGNIZED + CONFIRMED)
 - 인식: ML Kit Digital Ink 한국어(ko) 모델
@@ -127,13 +127,40 @@
   - 받은 뒤에는 기기 안에서 오프라인 인식
 
 ### 6-4. 날짜와 DB 기준
-- DB v10에서 표 6개 추가: wish_item · checklist_item · habit · habit_check · mood · expense
-- 날짜는 date 하나로만 저장(LocalDate → epochDay). week_no·weekday 칸은 만들지 않고 읽을 때 계산
+- DB v10: 표 6개 추가(wish_item · checklist_item · habit · habit_check · mood · expense)
+  + StrokeEntity.inkGroupId(TEXT, NULL 허용) 1열 추가
+- 날짜 저장 모양
+  - 새 표의 date는 epochDay(Long). date 하나로만 저장하고 week_no·weekday 칸은 만들지 않고 읽을 때 계산
+  - 기존 속지 date는 ISO 글자 그대로 둔다(바꾸지 않음)
 - mood(date PK, level 1~5, note)
 - habit(id, name, sort, archived)
 - habit_check(date, habit_id, done), (date, habit_id) 유일, date에 인덱스
-- 주 시작 요일: DataStore의 week_start(기본 MONDAY). 1차에는 설정 화면 없이 값만 둔다
-- v9→v10 마이그레이션은 CREATE TABLE IF NOT EXISTS. 기존 데이터는 그대로 둔다
+- wish_item(id PK, date, text, state, sort), date에 인덱스
+  - date = 그 주 첫날(week_start 기준)
+  - state: BOUGHT(○ 산 것) / SKIPPED(✕ 안 산 것) / THINKING(△ 고민 중), 기본 THINKING. enum 이름 저장
+- checklist_item(id PK, date, text, done, sort), date에 인덱스
+  - date = 그 주 첫날(week_start 기준)
+- expense 열 모양(§6-3 보충)
+  - (date, ink_group_id)가 기본 키
+  - amount는 원 단위 정수, 숫자를 못 읽으면 NULL(state = NEEDS_CHECK)
+  - ink_group_id에 인덱스(획을 지울 때 줄 찾기)
+- 획-지출 연결
+  - StrokeEntity.inkGroupId = expense.ink_group_id (1:N)
+  - 별도 연결 표는 만들지 않는다
+- 주 시작 요일: DB MetaEntity key "week_start", value 1~7(ISO 요일, 1=월), 기본 1. 1차에는 설정 화면 없이 값만 둔다
+  - MetaEntity.value가 INTEGER라 숫자로 저장한다. 행이 없거나 범위 밖이면 월요일
+  - 내 색(pen.my.0~7)과 같이 백업에 들어간다
+  - v10 때 월요일 고정 2곳을 week_start로 바꾼다
+    - Entities.kt calendarStart(위클리 위젯)
+    - WidgetViews.kt 157줄 근처(먼슬리 첫 칸)
+- v9→v10 마이그레이션
+  - 새 표 6개: CREATE TABLE IF NOT EXISTS
+  - StrokeEntity.inkGroupId: AddColumnIfMissing으로 열만 더한다
+  - 기존 데이터는 그대로 둔다
+- 백업·변경 추적
+  - 새 표 6개 모두 changeSeq 트리거를 단다
+  - TRACKED 목록과 FRESH_V10에 6개 표를 넣는다
+  - BackupRepo SnapshotInfo.counts에 6개 표 개수를 넣는다
 - 2차로 미룸: meal 표(v11), 수면·생리주기·물·걸음수
 
 ## 7. 검수 체크리스트
@@ -160,6 +187,7 @@
 
 ### 7-2. 지출 자동 합계와 DB
 - v9→v10: 기존 획·일정 그대로 + 새 표 6개 생성
+- v9→v10: StrokeEntity에 inkGroupId 열이 생기고, 기존 획은 NULL로 남음
 - 인식: 4500 / 4,500 / 4500원 / 4.5천 / 커피 2잔 9,000원 / 숫자 없음 / -3,000
 - NEEDS_CHECK는 합계에서 빠지고 RECOGNIZED는 포함됨
 - 늦게 끝난 이전 인식 결과가 새 결과를 덮지 않음
