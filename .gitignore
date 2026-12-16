@@ -1,0 +1,22 @@
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+.DS_Store
+captures/
+.kotlin/
+
+# 비밀값·서명 키 (절대 올리지 않기)
+*.jks
+*.keystore
+keystore.properties
+signing.properties
+google-services.json
+client_secret*.json
+.env
+.env.*
+
+# 빌드 결과물
+*.apk
+*.aab

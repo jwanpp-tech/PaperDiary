@@ -1,0 +1,548 @@
+package app.paperdiary.ui.binder
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.Today
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import app.paperdiary.core.binder.Leaf
+import app.paperdiary.core.binder.Notes
+import app.paperdiary.core.binder.PageKind
+import app.paperdiary.core.binder.Placement
+import app.paperdiary.core.geom.Paper
+import app.paperdiary.data.TemplateChoice
+import app.paperdiary.data.db.DiaryEntity
+import app.paperdiary.graph
+import app.paperdiary.ui.page.ActivePage
+import app.paperdiary.ui.page.PageScreen
+import app.paperdiary.ui.page.Toolbar
+import app.paperdiary.ui.theme.PaperColors
+import app.paperdiary.ui.theme.PaperShapes
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+import kotlin.math.roundToInt
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun BinderScreen(diaryId: String, onClose: () -> Unit) {
+    val ctx = LocalContext.current
+    val g = ctx.graph
+    val prefs = remember { ViewPrefs.of(ctx) }
+    val vm: BinderViewModel = viewModel(key = diaryId) { BinderViewModel(g, diaryId) }
+    val st by vm.state.collectAsState()
+    val (diary, spine) = st ?: return
+    val two by prefs.twoPage.collectAsState()
+    val dock by prefs.dock.collectAsState()
+    val pinned by prefs.pinned.collectAsState()
+
+    // 두 면 보기: 펼침 k = 속지 (2k, 2k+1). 한 면 보기: 펼침 = 속지
+    val per = if (two) 2 else 1
+    fun spreadOf(leafIdx: Int) = leafIdx / per
+    fun leavesOf(spread: Int) = (spread * per until minOf(spread * per + per, spine.size)).toList()
+    val spreads = (spine.size + per - 1) / per
+
+    val startLeaf = remember(diaryId) { vm.startIndex(diary, spine).coerceIn(0, (spine.size - 1).coerceAtLeast(0)) }
+    val pager = rememberPagerState(initialPage = spreadOf(startLeaf)) { spreads }
+    val scope = rememberCoroutineScope()
+    val snack = remember { SnackbarHostState() }
+    val note by vm.note.collectAsState()
+    val currentKey by vm.currentKey.collectAsState()
+    val active by ActivePage.current.collectAsState()
+
+    var menu by remember { mutableStateOf(false) }
+    var pickTemplate by remember { mutableStateOf(false) }
+    var chosen by remember { mutableStateOf<TemplateChoice?>(null) }          // 템플릿 고른 뒤 → 자리 고르기
+    var tocFor by remember { mutableStateOf<TocRequest?>(null) }              // 목차 화면이 열려 있으면 결과 받을 곳
+    var renameOf by remember { mutableStateOf<Leaf?>(null) }
+    var dailyPick by remember { mutableStateOf(false) }
+    var dockChooser by remember { mutableStateOf(false) }
+    var focusSide by remember { mutableIntStateOf(0) }                         // 펼침에서 펜이 다루는 쪽 (0 왼쪽 · 1 오른쪽)
+
+    val shown = leavesOf(pager.currentPage)
+    val curIdx = shown.getOrElse(focusSide.coerceAtMost(shown.size - 1).coerceAtLeast(0)) { -1 }
+    val current = spine.getOrNull(curIdx)
+    /** 기간 없는 다이어리: 날짜 속지가 없고, 페이지를 '+'로 지금 페이지 뒤에 바로 넣어요 */
+    val freeform = diary.months == 0
+
+    // 넘김이 멈추면 펼친 속지들을 연다 (처음이면 행·기본 위젯 생성). 펜이 다루는 쪽을 마지막에
+    LaunchedEffect(pager, spine, two) {
+        snapshotFlow { pager.settledPage }.distinctUntilChanged().collect { s ->
+            val ls = leavesOf(s)
+            val f = ls.getOrNull(focusSide) ?: ls.firstOrNull()
+            ls.filter { it != f }.forEach { vm.open(diary, spine[it]) }
+            f?.let { vm.settled(diary, spine[it]) }
+        }
+    }
+    // ④-6′ 끼우기·옮기기·보기 바꾸기에도 보던 속지에 남기
+    LaunchedEffect(spine, currentKey, two) {
+        val i = spine.indexOfFirst { it.key == currentKey }
+        if (i < 0) return@LaunchedEffect
+        focusSide = i % per
+        if (spreadOf(i) != pager.currentPage) pager.scrollToPage(spreadOf(i))
+    }
+    LaunchedEffect(note) {
+        val msg = note ?: return@LaunchedEffect
+        val r = snack.showSnackbar(msg, actionLabel = if (msg == Notes.NO_DAILY_TODAY) "끼우기" else null)
+        if (r == SnackbarResult.ActionPerformed) vm.insertDaily(diary, LocalDate.now())
+        vm.note.value = null
+    }
+    fun goTo(leafIdx: Int) {
+        if (leafIdx !in spine.indices) return
+        vm.currentKey.value = spine[leafIdx].key
+        scope.launch { pager.animateScrollToPage(spreadOf(leafIdx)) }
+    }
+    /** 펼침 s의 side 쪽을 만지면 펜 도구가 그 속지를 다뤄요 */
+    fun focus(s: Int, side: Int) {
+        if (s != pager.currentPage || side == focusSide) return
+        val li = leavesOf(s).getOrNull(side) ?: return
+        focusSide = side
+        vm.settled(diary, spine[li])
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = PaperColors.Desk),
+                title = {
+                    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(diary.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (shown.isNotEmpty()) Text(
+                            (if (shown.size == 2) "${shown[0] + 1}–${shown[1] + 1}" else "${shown[0] + 1}") + " / ${spine.size}쪽",
+                            style = MaterialTheme.typography.bodySmall, color = PaperColors.Muted,
+                        )
+                    }
+                },
+                navigationIcon = {
+                    IconButton(onClose, Modifier.padding(start = 8.dp).clip(PaperShapes.Round).background(PaperColors.Paper)) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "책장")
+                    }
+                },
+                actions = {
+                    if (!freeform) IconButton({ vm.today(current, spine)?.let(::goTo) }) { Icon(Icons.Default.Today, "오늘") }
+                    ViewToggle(two) { prefs.setTwoPage(it) }
+                    Spacer(Modifier.width(8.dp))
+                    Surface(
+                        onClick = { pickTemplate = true }, shape = PaperShapes.Button, color = PaperColors.AccentSoft,
+                        shadowElevation = 0.dp, modifier = Modifier.height(44.dp),
+                    ) {
+                        Box(Modifier.padding(horizontal = 18.dp), contentAlignment = Alignment.Center) {
+                            Text(if (freeform) "+ 페이지" else "+ 속지", style = MaterialTheme.typography.labelLarge, color = PaperColors.Accent)
+                        }
+                    }
+                    Box {
+                        IconButton({ menu = true }) { Icon(Icons.Default.MoreHoriz, "속지 메뉴") }
+                        DropdownMenu(menu, { menu = false }) {
+                            if (current?.kind == PageKind.WEEKLY) DropdownMenuItem({ Text("이 주에 데일리 끼우기") }, { menu = false; dailyPick = true })
+                            if (current?.kind == PageKind.FREE) {
+                                DropdownMenuItem({ Text("제목 바꾸기") }, { menu = false; renameOf = current })
+                                DropdownMenuItem({ Text("옮기기 (목차에서)") }, {
+                                    menu = false; tocFor = TocRequest(exclude = current.key) { at -> vm.moveFree(diary, current, at) }
+                                })
+                                DropdownMenuItem({ Text("복제") }, { menu = false; vm.duplicate(diary, current, spine) })
+                                DropdownMenuItem({ Text("휴지통으로") }, { menu = false; vm.trash(diary, current) })
+                            }
+                            if (current != null) DropdownMenuItem({ Text("이 속지를 템플릿으로") }, {
+                                menu = false; vm.saveAsTemplate(diary, current, current.label)
+                            })
+                            DropdownMenuItem({ Text("펜 도구 자리 고르기") }, { menu = false; dockChooser = true })
+                        }
+                    }
+                    Spacer(Modifier.width(8.dp))
+                },
+            )
+        },
+        snackbarHost = { SnackbarHost(snack) },
+        containerColor = PaperColors.Desk,
+    ) { pad ->
+        DockedLayout(
+            dock, pinned, Modifier.padding(pad).fillMaxSize(),
+            onPin = { prefs.setPinned(!pinned) },
+            onChooseDock = { dockChooser = true },
+            onDrop = { prefs.setDock(it) },
+            toolbar = { vertical, mod, grip, onPin, onChoose ->
+                Toolbar(active, vertical, pinned, onPin, onChoose, mod, grip)
+            },
+        ) {
+            if (spine.isEmpty()) {
+                // 페이지를 모두 휴지통에 넣었을 때
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    TextButton({ pickTemplate = true }) { Text("+ 페이지 추가") }
+                }
+                return@DockedLayout
+            }
+            BoxWithConstraints(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
+                val tabsW = 96.dp
+                val spineW = if (two) 16.dp else 0.dp
+                val ratio = Paper.WIDTH_MM / Paper.HEIGHT_MM
+                val pageW: Dp = minOf((maxWidth - tabsW - spineW) / per, maxHeight * ratio)
+                val pageH: Dp = pageW / ratio
+                Row(verticalAlignment = Alignment.Top) {
+                    HorizontalPager(
+                        pager, Modifier.width(pageW * per + spineW).height(pageH),
+                        key = { s -> leavesOf(s).joinToString("|") { spine[it].key } },
+                        beyondViewportPageCount = 1, userScrollEnabled = false,
+                    ) { s ->
+                        val ls = leavesOf(s)
+                        Row {
+                            for (side in 0 until per) {
+                                if (side == 1) BindingSpine(spineW, pageH)
+                                val shape = when { !two -> PaperShapes.SinglePage; side == 0 -> PaperShapes.LeftPage; else -> PaperShapes.RightPage }
+                                val li = ls.getOrNull(side)
+                                Box(
+                                    Modifier.size(pageW, pageH).shadow(6.dp, shape).clip(shape).background(PaperColors.Paper)
+                                        .pointerInput(s, side, spine, two) {
+                                            awaitEachGesture { awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial); focus(s, side) }
+                                        },
+                                ) {
+                                    if (li != null) {
+                                        val leaf = spine[li]
+                                        PageScreen(
+                                            pageId = vm.pageId(diary, leaf), leaf = leaf, fill = 1f,
+                                            active = s == pager.currentPage && side == focusSide,
+                                            onTurn = { d -> scope.launch { pager.animateScrollToPage((pager.currentPage + d).coerceIn(0, spreads - 1)) } },
+                                        )
+                                    } else {
+                                        // 두 면에서 마지막 장의 뒷면: 새 페이지 자리
+                                        TextButton({ pickTemplate = true }, Modifier.align(Alignment.Center)) {
+                                            Text("+ 여기에 새 페이지", color = PaperColors.Muted)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    PageIndex(spine, shown.toSet(), Modifier.width(tabsW).height(pageH), onJump = ::goTo, onAdd = { pickTemplate = true })
+                }
+            }
+        }
+    }
+
+    if (dockChooser) DockChooser(dock, pinned, onDock = { prefs.setDock(it) }, onPinned = { prefs.setPinned(it) }, onDismiss = { dockChooser = false })
+
+    if (pickTemplate) TemplatePicker(onPick = { tpl ->
+        pickTemplate = false
+        if (freeform) {
+            // 자리 고르기 없이 지금 페이지 바로 뒤에 (페이지가 하나도 없으면 맨 뒤)
+            val at = if (spine.isEmpty()) vm.placement(Where.TAIL, spine, 0) else vm.placement(Where.AFTER_CURRENT, spine, curIdx.coerceIn(0, spine.lastIndex))
+            vm.insertFree(diary, tpl, at) { }
+        } else chosen = tpl
+    }, onDismiss = { pickTemplate = false })
+
+    chosen?.let { tpl ->
+        WherePicker(onPick = { where ->
+            chosen = null
+            val insert: (Placement) -> Unit = { at -> vm.insertFree(diary, tpl, at) { } }
+            if (where == Where.FROM_TOC) tocFor = TocRequest(exclude = null, done = insert)
+            else insert(vm.placement(where, spine, curIdx.coerceAtLeast(0)))
+        }, onDismiss = { chosen = null })
+    }
+
+    tocFor?.let { req ->
+        TocPicker(spine, exclude = req.exclude,
+            onPick = { index, before, list -> tocFor = null; req.done(vm.placementAt(list, index, before)) },
+            onDismiss = { tocFor = null })
+    }
+
+    renameOf?.let { leaf ->
+        var t by remember(leaf.key) { mutableStateOf(leaf.label) }
+        AlertDialog({ renameOf = null }, title = { Text("제목 바꾸기") },
+            text = { OutlinedTextField(t, { t = it }, singleLine = true) },
+            confirmButton = { TextButton({ vm.rename(diary, leaf, t); renameOf = null }) { Text("바꾸기") } },
+            dismissButton = { TextButton({ renameOf = null }) { Text("취소") } })
+    }
+
+    if (dailyPick && current != null) {
+        val mon = LocalDate.parse(current.dateText)
+        AlertDialog({ dailyPick = false }, title = { Text("데일리 끼울 날") }, text = {
+            Column { (0L..6L).map(mon::plusDays).forEach { d ->
+                TextButton({ dailyPick = false; vm.insertDaily(diary, d) }) { Text("${d.monthValue}/${d.dayOfMonth} ${d.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.KOREAN)}") }
+            } }
+        }, confirmButton = { TextButton({ dailyPick = false }) { Text("닫기") } })
+    }
+}
+
+/** 한 면 / 두 면 */
+@Composable
+private fun ViewToggle(two: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.clip(PaperShapes.Button).background(PaperColors.Line).padding(3.dp)) {
+        listOf(false to "한 면", true to "두 면").forEach { (v, label) ->
+            val on = two == v
+            Box(
+                Modifier.height(38.dp).clip(PaperShapes.Button).background(if (on) PaperColors.Paper else Color.Transparent)
+                    .clickable { onChange(v) }.padding(horizontal = 14.dp),
+                contentAlignment = Alignment.Center,
+            ) { Text(label, style = MaterialTheme.typography.labelLarge, color = if (on) PaperColors.Accent else PaperColors.Muted) }
+        }
+    }
+}
+
+/** 두 면 사이 제본 + 링 */
+@Composable
+private fun BindingSpine(w: Dp, h: Dp) {
+    Canvas(Modifier.size(w, h)) {
+        drawRect(PaperColors.Line)   // 그라데이션 없이 (DESIGN.md §1)
+        val n = 6
+        for (k in 0 until n) {
+            val cy = size.height * (k + 1) / (n + 1)
+            val rw = size.width * 1.6f; val rh = 10.dp.toPx()
+            drawRoundRect(PaperColors.Desk, Offset(size.width / 2 - rw / 2, cy - rh / 2), Size(rw, rh), CornerRadius(rh / 2))
+            drawRoundRect(PaperColors.Muted, Offset(size.width / 2 - rw / 2, cy - rh / 2), Size(rw, rh), CornerRadius(rh / 2), style = Stroke(2.dp.toPx()))
+        }
+    }
+}
+
+/**
+ * 페이지 오른쪽 가장자리에 붙는 인덱스 탭.
+ * 기간 다이어리는 달 칸막이만, 기간 없는 다이어리는 모든 페이지를 보여 줘요. 펼친 쪽 탭은 강조색(파랑)으로 더 튀어나와요.
+ */
+@Composable
+private fun PageIndex(spine: List<Leaf>, shown: Set<Int>, modifier: Modifier, onJump: (Int) -> Unit, onAdd: () -> Unit) {
+    val dated = spine.any { it.kind == PageKind.DIVIDER }
+    val entries = spine.indices.filter { !dated || spine[it].kind == PageKind.DIVIDER }
+    // 기간 다이어리: 지금 펼친 쪽이 속한 달 칸막이를 '지금'으로
+    val currentEntries: Set<Int> = if (!dated) shown else shown.mapNotNull { s -> entries.lastOrNull { it <= s } }.toSet()
+    Column(modifier.verticalScroll(rememberScrollState()).padding(top = 28.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        entries.forEachIndexed { n, i ->
+            val on = i in currentEntries
+            val leaf = spine[i]
+            Box(
+                Modifier.width(if (on) 96.dp else 78.dp).height(44.dp).clip(PaperShapes.Tab)
+                    .background(if (on) PaperColors.Accent else PaperColors.Paper).border(1.dp, if (on) PaperColors.Accent else PaperColors.Line, PaperShapes.Tab)
+                    .clickable { onJump(i) }.padding(start = 10.dp, end = 8.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Text(leaf.label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    color = if (on) Color.White else PaperColors.Body)
+            }
+        }
+        Box(
+            Modifier.width(44.dp).height(40.dp).clip(PaperShapes.Tab).border(1.dp, PaperColors.Line, PaperShapes.Tab).clickable(onClick = onAdd),
+            contentAlignment = Alignment.Center,
+        ) { Text("+", style = MaterialTheme.typography.titleMedium, color = PaperColors.Accent) }
+    }
+}
+
+/**
+ * 펜 도구를 고른 가장자리에 붙이고, 속지는 남은 자리에 놓아요 (도구가 속지를 가리지 않게).
+ * 고정을 끄면 손잡이를 끌어 놓은 곳에서 가장 가까운 가장자리로 옮겨 붙어요.
+ */
+@Composable
+private fun DockedLayout(
+    dock: Dock, pinned: Boolean, modifier: Modifier,
+    onPin: () -> Unit, onChooseDock: () -> Unit, onDrop: (Dock) -> Unit,
+    toolbar: @Composable (vertical: Boolean, mod: Modifier, grip: Modifier, onPin: () -> Unit, onChoose: () -> Unit) -> Unit,
+    content: @Composable () -> Unit,
+) {
+    var area by remember { mutableStateOf(Rect.Zero) }
+    var gripAt by remember { mutableStateOf(Offset.Zero) }
+    var drag by remember { mutableStateOf(Offset.Zero) }
+    var downAt by remember { mutableStateOf(Offset.Zero) }
+    val grip = Modifier
+        .onGloballyPositioned { gripAt = it.positionInRoot() }
+        .pointerInput(pinned) {
+            if (pinned) return@pointerInput
+            detectDragGestures(
+                onDragStart = { downAt = gripAt + it; drag = Offset.Zero },
+                onDragEnd = {
+                    val p = downAt + drag
+                    val d = mapOf(
+                        Dock.LEFT to p.x - area.left, Dock.RIGHT to area.right - p.x,
+                        Dock.TOP to p.y - area.top, Dock.BOTTOM to area.bottom - p.y,
+                    )
+                    drag = Offset.Zero
+                    onDrop(d.minBy { it.value }.key)
+                },
+                onDragCancel = { drag = Offset.Zero },
+            ) { change, d -> change.consume(); drag += d }
+        }
+    val moving = Modifier.offset { IntOffset(drag.x.roundToInt(), drag.y.roundToInt()) }
+    var tuckOpen by remember { mutableStateOf(false) }
+
+    Box(modifier.onGloballyPositioned { area = it.boundsInRoot() }) {
+        when (dock) {
+            Dock.LEFT -> Row(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxHeight().padding(start = 16.dp, top = 8.dp, bottom = 16.dp), contentAlignment = Alignment.Center) {
+                    toolbar(true, moving.width(68.dp), grip, onPin, onChooseDock)
+                }
+                Box(Modifier.weight(1f).fillMaxHeight()) { content() }
+            }
+            Dock.RIGHT -> Row(Modifier.fillMaxSize()) {
+                Box(Modifier.weight(1f).fillMaxHeight()) { content() }
+                Box(Modifier.fillMaxHeight().padding(end = 16.dp, top = 8.dp, bottom = 16.dp), contentAlignment = Alignment.Center) {
+                    toolbar(true, moving.width(68.dp), grip, onPin, onChooseDock)
+                }
+            }
+            Dock.TOP -> Column(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
+                    toolbar(false, moving, grip, onPin, onChooseDock)
+                }
+                Box(Modifier.weight(1f).fillMaxWidth()) { content() }
+            }
+            Dock.BOTTOM -> Column(Modifier.fillMaxSize()) {
+                Box(Modifier.weight(1f).fillMaxWidth()) { content() }
+                Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp), contentAlignment = Alignment.Center) {
+                    toolbar(false, moving, grip, onPin, onChooseDock)
+                }
+            }
+            Dock.TUCK -> Box(Modifier.fillMaxSize()) {
+                content()
+                // 접어 두기: 오른쪽 아래 작은 펜 단추. 누르면 오른쪽 가장자리에 도구가 펼쳐져요
+                if (tuckOpen) Box(Modifier.align(Alignment.CenterEnd).padding(end = 16.dp, bottom = 72.dp)) {
+                    toolbar(true, Modifier.width(68.dp), Modifier, onPin, onChooseDock)
+                }
+                Surface(
+                    onClick = { tuckOpen = !tuckOpen }, shape = PaperShapes.Round, color = PaperColors.AccentSoft, shadowElevation = 2.dp,
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp).size(56.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.Edit, if (tuckOpen) "펜 도구 접기" else "펜 도구 펼치기", tint = PaperColors.Accent) }
+                }
+            }
+        }
+    }
+}
+
+/** 펜 도구 자리 고르기 (시안 'D · 펜 도구 자리 고르기') */
+@Composable
+private fun DockChooser(dock: Dock, pinned: Boolean, onDock: (Dock) -> Unit, onPinned: (Boolean) -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("펜 도구, 어디에 둘까요?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Text("고른 자리에 붙어서 고정돼요. 속지는 남은 자리에 맞춰 작아져서 도구에 가려지지 않아요.",
+                    style = MaterialTheme.typography.bodyMedium, color = PaperColors.Muted)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Dock.entries.forEach { d ->
+                        val on = d == dock
+                        Column(
+                            Modifier.width(86.dp).clip(PaperShapes.Card).clickable { onDock(d) }.padding(4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            DockPreview(d, on)
+                            Text(d.label, style = MaterialTheme.typography.titleMedium)
+                            Text(d.note, style = MaterialTheme.typography.bodySmall, color = PaperColors.Muted, maxLines = 2)
+                        }
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("자리 고정", style = MaterialTheme.typography.titleMedium)
+                        Text("켜 두면 손바닥이나 펜이 스쳐도 도구가 움직이지 않아요. 끄면 손잡이를 끌어 다른 가장자리로 옮겨요.",
+                            style = MaterialTheme.typography.bodySmall, color = PaperColors.Muted)
+                    }
+                    Switch(pinned, onPinned)
+                }
+            }
+        },
+        confirmButton = { TextButton(onDismiss) { Text("닫기") } },
+    )
+}
+
+@Composable
+private fun DockPreview(d: Dock, on: Boolean) {
+    Canvas(
+        Modifier.size(78.dp, 58.dp).clip(PaperShapes.Card).background(PaperColors.Line)
+            .border(if (on) 3.dp else 0.dp, if (on) PaperColors.Accent else Color.Transparent, PaperShapes.Card)
+    ) {
+        val w = size.width; val h = size.height; val u = w / 24f
+        val bar = if (on) PaperColors.Accent else PaperColors.AccentSoft
+        val (bo, bs) = when (d) {
+            Dock.LEFT -> Offset(2 * u, 3 * u) to Size(2 * u, h - 6 * u)
+            Dock.RIGHT -> Offset(w - 4 * u, 3 * u) to Size(2 * u, h - 6 * u)
+            Dock.TOP -> Offset(5 * u, 2 * u) to Size(w - 10 * u, 2 * u)
+            Dock.BOTTOM -> Offset(5 * u, h - 4 * u) to Size(w - 10 * u, 2 * u)
+            Dock.TUCK -> Offset(w - 5 * u, h - 5 * u) to Size(3 * u, 3 * u)
+        }
+        drawRoundRect(bar, bo, bs, CornerRadius(u))
+        val (po, ps) = when (d) {
+            Dock.LEFT -> Offset(6 * u, 2 * u) to Size(w - 8 * u, h - 4 * u)
+            Dock.RIGHT -> Offset(2 * u, 2 * u) to Size(w - 8 * u, h - 4 * u)
+            Dock.TOP -> Offset(3 * u, 6 * u) to Size(w - 6 * u, h - 8 * u)
+            Dock.BOTTOM -> Offset(3 * u, 2 * u) to Size(w - 6 * u, h - 8 * u)
+            Dock.TUCK -> Offset(2 * u, 2 * u) to Size(w - 4 * u, h - 4 * u)
+        }
+        drawRoundRect(PaperColors.Paper, po, ps, CornerRadius(u))
+        drawLine(PaperColors.Line, Offset(po.x + ps.width / 2, po.y), Offset(po.x + ps.width / 2, po.y + ps.height), 2f)
+    }
+}
+
+/** 목차 화면 요청. 옮기기면 옮기는 속지를 목록에서 빼고 자리를 계산해요 */
+private class TocRequest(val exclude: String?, val done: (Placement) -> Unit)

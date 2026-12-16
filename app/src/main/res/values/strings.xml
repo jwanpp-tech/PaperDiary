@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">종이 다이어리</string>
+    <string name="paste_src_missing">원래 자리를 찾지 못했어요</string>
+    <string name="photo_failed">사진을 넣지 못했어요</string>
+    <string name="calendar_connect">일정 연결하기</string>
+    <string name="calendar_note">구글 일정을 이 칸에 보여 드릴게요</string>
+    <string name="no_daily_today">오늘 데일리가 없어요 · 끼우기</string>
+    <string name="out_of_range">이 다이어리 기간 밖이에요</string>
+    <string name="sticker_preparing">스티커 만들기 준비 중…</string>
+    <string name="sticker_cut_by_hand">자동으로 오리지 못했어요. 손으로 테두리를 그려 주세요</string>
+    <string name="backup_done">백업 파일을 만들었어요</string>
+    <string name="backup_failed">백업하지 못했어요</string>
+    <string name="restore_confirm">%1$s 백업 · 다이어리 %2$d권 · 속지 %3$d장으로 지금 내용을 바꿔요</string>
+    <string name="restore_note">앱 안 자동 백업은 앱을 지우면 같이 지워져요. 가끔 파일로 내보내기를 해 주세요</string>
+</resources>

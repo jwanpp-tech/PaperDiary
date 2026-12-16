@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.PaperDiary" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/paper_cream</item>
+        <item name="android:statusBarColor">@color/paper_cream</item>
+    </style>
+    <color name="paper_cream">#FFFBF6EC</color>
+    <color name="icon_sage">#FFCFE3D4</color>
+</resources>

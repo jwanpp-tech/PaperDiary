@@ -1,0 +1,438 @@
+package app.paperdiary.ui.page
+
+import android.Manifest
+import android.graphics.Matrix
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.viewmodel.compose.viewModel
+import app.paperdiary.R
+import app.paperdiary.core.binder.Leaf
+import app.paperdiary.core.db.PaperBg
+import app.paperdiary.core.geom.Paper
+import app.paperdiary.core.geom.Pt
+import app.paperdiary.core.media.MediaRef
+import app.paperdiary.core.pen.PenKind
+import app.paperdiary.data.db.FreeItemEntity
+import app.paperdiary.data.db.FreeKind
+import app.paperdiary.data.db.WidgetEntity
+import app.paperdiary.graph
+import app.paperdiary.ink.InkCompat
+import app.paperdiary.ui.drawer.StickerDrawer
+import app.paperdiary.ui.theme.PaperColors
+import app.paperdiary.ui.widgets.PhotoCropDialog
+import app.paperdiary.ui.widgets.WidgetLook
+import app.paperdiary.ui.widgets.drawWidget
+import kotlinx.coroutines.delay
+import java.time.LocalDate
+
+@Composable
+fun PageScreen(pageId: String, leaf: Leaf, active: Boolean, onTurn: (Int) -> Unit = {}, fill: Float = 0.96f) {
+    val ctx = LocalContext.current
+    val g = ctx.graph
+    val vm: PageViewModel = viewModel(key = pageId) { PageViewModel(g, pageId) }
+    val page by vm.page.collectAsState()
+    val widgets by vm.widgets.collectAsState()
+    val items by vm.items.collectAsState()
+    val ink by vm.ink.collectAsState()
+    val hidden by vm.hidden.collectAsState()
+    val tool by vm.tool.collectAsState()
+    val lassoSel by vm.lassoSel.collectAsState()
+    val preview by vm.lassoPreview.collectAsState()
+    val selection by vm.selection.collectAsState()
+    val itemPreview by vm.itemPreview.collectAsState()
+    val events by vm.events.collectAsState()
+    val pomodoro by vm.pomodoroEnd.collectAsState()
+    val clip by StrokeClipboard.clip.collectAsState()
+
+    var loop by remember { mutableStateOf<List<Pt>>(emptyList()) }
+    var menu by remember { mutableStateOf<Pair<Target, Offset>?>(null) }
+    var drawerOpen by remember { mutableStateOf(false) }
+    var cropOf by remember { mutableStateOf<String?>(null) }
+    var textAt by remember { mutableStateOf<Pt?>(null) }
+    var photoTarget by remember { mutableStateOf<String?>(null) }
+    var calendarAllowed by remember { mutableStateOf(g.calendar.hasPermission()) }
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(pomodoro.isNotEmpty()) { while (pomodoro.isNotEmpty()) { now = System.currentTimeMillis(); delay(1000) } }
+    LaunchedEffect(Unit) { vm.toast.collect { android.widget.Toast.makeText(ctx, it, android.widget.Toast.LENGTH_SHORT).show() } }
+
+    val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
+        val t = photoTarget; if (uri != null && t != null) vm.setPhoto(t, uri); photoTarget = null
+    }
+    val askCalendar = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        calendarAllowed = ok
+        if (ok) vm.refreshCalendar() else ctx.startActivity(   // '다시 묻지 않음'이면 앱 설정으로
+            android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", ctx.packageName, null))
+        )
+    }
+    fun launchPhoto(id: String) { photoTarget = id; pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+
+    val p = page
+    val pageDate = p?.date?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val density = LocalDensity.current
+        val W = constraints.maxWidth.toFloat(); val H = constraints.maxHeight.toFloat()
+        val fit = minOf(W / Paper.WIDTH_MM, H / Paper.HEIGHT_MM) * fill     // 바인더가 종이 크기로 자리를 주면 fill = 1
+        var zoom by remember { mutableFloatStateOf(1f) }
+        var panX by remember { mutableFloatStateOf(0f) }
+        var panY by remember { mutableFloatStateOf(0f) }
+        LaunchedEffect(p != null) {                       // 속지를 다시 열면 마지막 확대 상태 그대로
+            if (p != null) { zoom = p.lastScale; panX = p.lastOffsetX * fit; panY = p.lastOffsetY * fit }
+        }
+        val ppm = fit * zoom
+        val ox = (W - Paper.WIDTH_MM * ppm) / 2 + panX
+        val oy = (H - Paper.HEIGHT_MM * ppm) / 2 + panY
+        fun toScreen(m: Pt) = Offset(ox + m.x * ppm, oy + m.y * ppm)
+
+        DisposableEffect(pageId) { onDispose { vm.saveViewport(zoom, panX / fit, panY / fit) } }
+
+        // 1. 종이 + 배경 그림
+        val artBmp = rememberMedia(MediaRef.hashOf(p?.art), (Paper.WIDTH_MM * ppm).toInt())
+        Canvas(Modifier.fillMaxSize()) { translate(ox, oy) { drawPaper(p?.background ?: PaperBg.PLAIN, p?.art, ppm, artBmp) } }
+
+        // 2. 위젯·사진 (칸에 붙음)
+        widgets.forEach { w ->
+            val b = w.box()
+            val drag = itemPreview.takeIf { selection == Sel.Widget(w.id) }
+            val photo = rememberMedia(w.photo, (b.width * ppm).toInt())
+            Canvas(
+                Modifier.offset { IntOffset((ox + (b.left + (drag?.x ?: 0f)) * ppm).toInt(), (oy + (b.top + (drag?.y ?: 0f)) * ppm).toInt()) }
+                    .size(with(density) { (b.width * ppm).toDp() }, with(density) { (b.height * ppm).toDp() })
+                    .graphicsLayer { rotationZ = w.angle }
+            ) {
+                drawWidget(w, ppm, WidgetLook(pageDate, events, calendarAllowed, photo, pomodoro[w.id], now))
+                if (selection == Sel.Widget(w.id)) drawRect(PaperColors.Accent, style = Stroke(2f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f))))
+            }
+        }
+
+        // 3. 스티커·글상자 (자유 회전, 늘 속지 소속)
+        items.forEach { f -> FreeItemView(f, ppm, ox, oy, itemPreview.takeIf { selection == Sel.Item(f.id) }, selection == Sel.Item(f.id)) }
+
+        // 4·5. 형광펜 → 펜 (위젯 소속 획은 위젯 변환을 따라가요)
+        val byId = widgets.associateBy { it.id }
+        Canvas(Modifier.fillMaxSize()) {
+            drawIntoCanvas { c ->
+                ink.forEach { item ->
+                    if (item.row.id in hidden) return@forEach
+                    val m = Matrix()
+                    item.row.ownerId?.let(byId::get)?.let { w ->
+                        val b = w.box()
+                        m.postTranslate(b.left, b.top); m.postRotate(w.angle, b.center.x, b.center.y)
+                        if (selection == Sel.Widget(w.id)) itemPreview?.let { d -> m.postTranslate(d.x, d.y) }
+                    }
+                    if (item.row.id in lassoSel) preview?.let { x -> m.postScale(x.k, x.k, x.anchor.x, x.anchor.y); m.postTranslate(x.dx, x.dy) }
+                    m.postScale(ppm, ppm); m.postTranslate(ox, oy)
+                    InkCompat.draw(c.nativeCanvas, item.stroke, m)
+                }
+            }
+            // 올가미 고리 + 선택 상자
+            if (loop.size > 1) drawPath(Path().apply { loop.forEachIndexed { i, q -> toScreen(q).let { if (i == 0) moveTo(it.x, it.y) else lineTo(it.x, it.y) } } },
+                PaperColors.Accent, style = Stroke(3f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 10f))))
+            vm.lassoBounds()?.takeIf { lassoSel.isNotEmpty() }?.let { b0 ->
+                val x = preview ?: LassoXf(anchor = Pt(b0.left, b0.top))
+                val tl = toScreen(x.apply(Pt(b0.left, b0.top))); val br = toScreen(x.apply(Pt(b0.right, b0.bottom)))
+                drawRect(PaperColors.Accent, tl, Size(br.x - tl.x, br.y - tl.y), style = Stroke(2f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f))))
+                drawCircle(PaperColors.Accent, 14f, br)
+            }
+        }
+
+        // 6. 맨 위: 터치 층 (S펜·손가락)
+        val st = rememberUpdatedState(Triple(ppm, ox, oy))
+        val geo = rememberUpdatedState(Triple(fit, W, H))
+        val turn = rememberUpdatedState(onTurn)
+        var swipe by remember { mutableFloatStateOf(0f) }
+        val callbacks = remember(vm) {
+            object : InkLayerView.Callbacks {
+                override val tool get() = vm.tool.value
+                override val fingerDraw get() = vm.fingerDraw.value
+                override val penKind get() = vm.penKind.value
+                override val penColor get() = vm.pen.drawColor
+                override val penSizeMm get() = vm.pen.sizeMm
+                override fun screenToMm(x: Float, y: Float) = st.value.let { (s, ox0, oy0) -> Pt((x - ox0) / s, (y - oy0) / s) }
+                override fun screenToWorld() = st.value.let { (s, ox0, oy0) -> Matrix().apply { postTranslate(-ox0, -oy0); postScale(1 / s, 1 / s) } }
+                override fun mmPerPx() = 1 / st.value.first
+                override fun onInkFinished(stroke: androidx.ink.strokes.Stroke, kind: PenKind, color: Int, sizeMm: Float, done: () -> Unit) {
+                    vm.onInkFinished(stroke, kind, color, sizeMm, done)
+                }
+                override fun eraseMove(p: Pt) = vm.eraseMove(p)
+                override fun eraseEnd() { vm.eraseEnd() }
+                override fun lassoLoop(points: List<Pt>, finished: Boolean) {
+                    if (finished) { vm.lassoPickLoop(points); loop = emptyList() } else loop = points
+                }
+                override fun lassoHit(p: Pt): Int {
+                    val b = vm.lassoBounds()?.takeIf { vm.lassoSel.value.isNotEmpty() } ?: return 0
+                    val handle = 24f / st.value.first                    // 손잡이 반경 ≈ 24px
+                    return when {
+                        kotlin.math.hypot(p.x - b.right, p.y - b.bottom) < handle -> 2
+                        p in b -> 1
+                        else -> { vm.clearLasso(); 0 }
+                    }
+                }
+                override fun lassoPreview(dx: Float, dy: Float, k: Float) {
+                    val b = vm.lassoBounds() ?: return
+                    vm.lassoPreview.value = LassoXf(dx, dy, k, Pt(b.left, b.top))
+                }
+                override fun lassoMoveEnd(dx: Float, dy: Float) { vm.lassoMove(dx, dy) }
+                override fun lassoScaleEnd(k: Float) { vm.lassoBounds()?.let { vm.lassoScale(Pt(it.left, it.top), k) } }
+                override fun tap(p: Pt) {
+                    when (val r = vm.tap(p, calendarAllowed)) {
+                        is TapResult.PickPhoto -> launchPhoto(r.widgetId)
+                        TapResult.NeedCalendar -> askCalendar.launch(Manifest.permission.READ_CALENDAR)
+                        TapResult.None -> Unit
+                    }
+                }
+                override fun longPress(p: Pt, screenX: Float, screenY: Float) { menu = vm.longPress(p) to Offset(screenX, screenY) }
+                override fun pan(dxPx: Float, dyPx: Float) {
+                    if (zoom <= 1.05f) swipe += dxPx                      // 확대 안 했으면 가로 끌기 = 넘기기
+                    else { panX += dxPx; panY += dyPx }
+                }
+                override fun zoom(factor: Float, focusX: Float, focusY: Float) {
+                    val (s0, ox0, oy0) = st.value
+                    val (f0, w0, h0) = geo.value
+                    val z1 = (zoom * factor).coerceIn(0.6f, 6f); val s1 = f0 * z1
+                    val nx = focusX - (focusX - ox0) * s1 / s0; val ny = focusY - (focusY - oy0) * s1 / s0
+                    panX = nx - (w0 - Paper.WIDTH_MM * s1) / 2; panY = ny - (h0 - Paper.HEIGHT_MM * s1) / 2; zoom = z1
+                }
+                override fun gestureEnd() {
+                    val w0 = geo.value.second
+                    if (kotlin.math.abs(swipe) > w0 * 0.15f) turn.value(if (swipe < 0) 1 else -1)
+                    swipe = 0f
+                }
+                override fun selectDragStart(p: Pt): Boolean = when (val s = vm.selection.value) {
+                    is Sel.Item -> vm.hitItem(p)?.id == s.id
+                    is Sel.Widget -> vm.hitWidget(p)?.id == s.id && vm.widgets.value.firstOrNull { it.id == s.id }?.locked == false
+                    null -> false
+                }
+                override fun selectDrag(d: Pt) { vm.itemPreview.value = d }
+                override fun selectDragEnd(d: Pt) {
+                    when (val s = vm.selection.value) {
+                        is Sel.Item -> vm.moveItemBy(s.id, d)
+                        is Sel.Widget -> vm.moveWidgetBy(s.id, d)
+                        null -> Unit
+                    }
+                }
+            }
+        }
+        AndroidView(
+            factory = { InkLayerView(it, callbacks) },
+            modifier = Modifier.fillMaxSize(),
+            update = { v -> v.selectionAnchor = vm.lassoBounds()?.let { Pt(it.left, it.top) } },
+        )
+
+        // 스포이드 (DESIGN.md §5): 켜져 있으면 터치 층 위에서 누른 자리 색을 집어요
+        if (tool == Tool.EYEDROPPER) EyedropperLayer(
+            onPick = { c -> PenTools.useNewColor(c) },
+            onPaper = { android.widget.Toast.makeText(ctx, "바탕색이에요", android.widget.Toast.LENGTH_SHORT).show() },
+        )
+
+        // 올가미 동작 막대
+        val selBox = vm.lassoBounds()
+        if (lassoSel.isNotEmpty() && selBox != null && preview == null) {
+            val at = toScreen(Pt(selBox.left, selBox.bottom))
+            LassoBar(Modifier.offset { IntOffset(at.x.toInt(), (at.y + 16).toInt()) }, vm)
+        }
+
+        // 길게 누르기 메뉴
+        menu?.let { (target, at) ->
+            Box(Modifier.offset { IntOffset(at.x.toInt(), at.y.toInt()) }) {
+                DropdownMenu(true, { menu = null }) {
+                    TargetMenu(target, vm, clip != null, close = { menu = null }, onCrop = { cropOf = it }, onPhoto = ::launchPhoto, onText = { textAt = it })
+                }
+            }
+        }
+
+    }
+
+    // 펜 도구 모음은 바인더 가장자리에 있어요. 지금 다루는 속지가 이 속지라고 알려 줘요
+    if (active) DisposableEffect(vm) {
+        val a = PageActions(vm, openStickers = { drawerOpen = true }, addWidget = { t -> vm.addWidget(t) { id -> if (t.isPhoto) launchPhoto(id) } })
+        ActivePage.current.value = a
+        onDispose { if (ActivePage.current.value === a) ActivePage.current.value = null }
+    }
+
+    if (drawerOpen) StickerDrawer(onPick = { ref -> drawerOpen = false; vm.placeSticker(ref, Pt(Paper.WIDTH_MM / 2, Paper.HEIGHT_MM / 2)) }, onDismiss = { drawerOpen = false })
+    cropOf?.let { id -> widgets.firstOrNull { it.id == id }?.let { w -> PhotoCropDialog(w, onDone = { x, y, z -> vm.setCrop(id, x, y, z); cropOf = null }, onDismiss = { cropOf = null }) } }
+    textAt?.let { at ->
+        var t by remember { mutableStateOf("") }
+        AlertDialog({ textAt = null }, title = { Text("글상자") }, text = { OutlinedTextField(t, { t = it }) },
+            confirmButton = { TextButton({ if (t.isNotBlank()) vm.addText(t, at); textAt = null }) { Text("넣기") } },
+            dismissButton = { TextButton({ textAt = null }) { Text("취소") } })
+    }
+}
+
+@Composable
+private fun FreeItemView(f: FreeItemEntity, ppm: Float, ox: Float, oy: Float, drag: Pt?, selected: Boolean) {
+    val density = LocalDensity.current
+    val dx = drag?.x ?: 0f; val dy = drag?.y ?: 0f
+    val mod = Modifier
+        .offset { IntOffset((ox + (f.x + dx) * ppm).toInt(), (oy + (f.y + dy) * ppm).toInt()) }
+        .size(with(density) { (f.w * ppm).toDp() }, with(density) { (f.h * ppm).toDp() })
+        .graphicsLayer { rotationZ = f.angle; scaleX = if (f.flip) -1f else 1f }
+    Box(mod) {
+        when (f.kind) {
+            FreeKind.STICKER -> {
+                val builtin = MediaRef.builtinName(f.sticker)
+                val res = builtin?.let { stickerRes(it) }
+                if (res != null) Image(painterResource(res), null, Modifier.fillMaxSize())
+                else {
+                    val bmp = rememberMedia(MediaRef.hashOf(f.sticker), (f.w * ppm).toInt())
+                    if (bmp != null) Image(bmp, null, Modifier.fillMaxSize())
+                    else Canvas(Modifier.fillMaxSize()) {   // ⑬-6 사진 빼고 복원 → 점선 틀 + "스티커 없음"
+                        drawRect(PaperColors.Line, style = Stroke(2f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f))))
+                    }
+                }
+            }
+            FreeKind.TEXT -> Text(f.text.orEmpty(), color = PaperColors.Body)
+        }
+        if (selected) Canvas(Modifier.fillMaxSize()) { drawRect(PaperColors.Accent, style = Stroke(2f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f)))) }
+    }
+}
+
+/** 그림 해시 → 지금 크기에 맞는 비트맵 (없으면 null) */
+@Composable
+fun rememberMedia(hash: String?, targetPx: Int): ImageBitmap? {
+    val g = LocalContext.current.graph
+    val bucket = Integer.highestOneBit(targetPx.coerceAtLeast(64))           // 확대하면 더 큰 걸로 바꿔 읽어요
+    return produceState<ImageBitmap?>(null, hash, bucket) {
+        value = hash?.let { g.media.loadScaled(it, bucket * 2)?.asImageBitmap() }
+    }.value
+}
+
+fun stickerRes(name: String): Int? = when (name) {
+    "star" -> R.drawable.stk_star; "heart" -> R.drawable.stk_heart; "check" -> R.drawable.stk_check
+    "exclaim" -> R.drawable.stk_exclaim; "question" -> R.drawable.stk_question
+    "sun" -> R.drawable.stk_sun; "cloud" -> R.drawable.stk_cloud; "rain" -> R.drawable.stk_rain
+    "snow" -> R.drawable.stk_snow; "rainbow" -> R.drawable.stk_rainbow
+    "smile" -> R.drawable.stk_smile; "cry" -> R.drawable.stk_cry; "angry" -> R.drawable.stk_angry
+    "sleepy" -> R.drawable.stk_sleepy; "flutter" -> R.drawable.stk_flutter
+    "tape" -> R.drawable.stk_tape; "flower" -> R.drawable.stk_flower; "ribbon" -> R.drawable.stk_ribbon
+    "clip" -> R.drawable.stk_clip; "arrow" -> R.drawable.stk_arrow
+    else -> null
+}
+
+@Composable
+private fun LassoBar(modifier: Modifier, vm: PageViewModel) {
+    var colors by remember { mutableStateOf(false) }
+    Surface(modifier, shadowElevation = 4.dp, shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)) {
+        Row {
+            TextButton({ vm.lassoCut() }) { Text("잘라내기") }
+            TextButton({ vm.lassoCopy() }) { Text("복사") }
+            Box {
+                TextButton({ colors = true }) { Text("색") }
+                DropdownMenu(colors, { colors = false }) {
+                    app.paperdiary.core.pen.PenSpec.PEN_COLORS.forEach { c ->
+                        DropdownMenuItem({ Box(Modifier.size(24.dp).padding(2.dp)) { Canvas(Modifier.fillMaxSize()) { drawCircle(Color(c)) } } }, { vm.lassoColor(c); colors = false })
+                    }
+                }
+            }
+            TextButton({ vm.lassoDelete() }) { Text("지우기") }
+        }
+    }
+}
+
+@Composable
+private fun TargetMenu(
+    t: Target, vm: PageViewModel, canPaste: Boolean, close: () -> Unit,
+    onCrop: (String) -> Unit, onPhoto: (String) -> Unit, onText: (Pt) -> Unit,
+) {
+    when (t) {
+        is Target.OnWidget -> {
+            val w: WidgetEntity = t.w
+            MenuItem("옮기기 (손 도구)", close) { vm.tool.value = Tool.SELECT; vm.selection.value = Sel.Widget(w.id) }
+            if (w.type.sizes.size > 1) MenuItem("크기 바꾸기", close) { vm.cycleSize(w.id) }
+            if (w.type.isCalendar && vm.page.value?.date == null) {          // 날짜 없는 페이지의 일정 위젯: 날짜 옮기기
+                val (prev, next) = when (w.type) {
+                    app.paperdiary.data.db.WidgetType.MONTH_CAL -> "지난달로" to "다음 달로"
+                    app.paperdiary.data.db.WidgetType.DAY_TIMELINE -> "전날로" to "다음 날로"
+                    else -> "지난주로" to "다음 주로"
+                }
+                MenuItem("◀ $prev", close) { vm.shiftCalendar(w.id, -1) }
+                MenuItem("$next ▶", close) { vm.shiftCalendar(w.id, 1) }
+            }
+            if (w.type.isPhoto) {
+                MenuItem("사진 맞추기", close) { onCrop(w.id) }
+                MenuItem("사진 바꾸기", close) { onPhoto(w.id) }
+                if (w.photo != null) MenuItem("사진 빼기", close) { vm.clearPhoto(w.id) }
+            }
+            if (w.type == app.paperdiary.data.db.WidgetType.POLAROID || w.type.isPhoto) {
+                MenuItem("왼쪽으로 기울이기", close) { vm.tilt(w.id, -5f) }
+                MenuItem("오른쪽으로 기울이기", close) { vm.tilt(w.id, 5f) }
+            }
+            MenuItem("맨 앞으로", close) { vm.toFront(w.id) }
+            MenuItem("맨 뒤로", close) { vm.toBack(w.id) }
+            MenuItem(if (w.locked) "잠금 풀기" else "잠그기", close) { vm.toggleLock(w.id) }
+            MenuItem("지우기", close) { vm.deleteWidget(w.id) }
+        }
+        is Target.OnItem -> {
+            val f = t.f
+            MenuItem("옮기기 (손 도구)", close) { vm.tool.value = Tool.SELECT; vm.selection.value = Sel.Item(f.id) }
+            MenuItem("크게", close) { vm.scaleItem(f.id, 1.25f) }
+            MenuItem("작게", close) { vm.scaleItem(f.id, 0.8f) }
+            MenuItem("15° 돌리기", close) { vm.rotateItem(f.id, 15f) }
+            MenuItem("-15° 돌리기", close) { vm.rotateItem(f.id, -15f) }
+            MenuItem("좌우 뒤집기", close) { vm.flipItem(f.id) }
+            MenuItem("맨 앞으로", close) { vm.itemToFront(f.id) }
+            MenuItem("맨 뒤로", close) { vm.itemToBack(f.id) }
+            MenuItem("복제", close) { vm.duplicateItem(f.id) }
+            MenuItem("지우기", close) { vm.deleteItem(f.id) }
+        }
+        is Target.Empty -> {
+            if (canPaste) MenuItem("붙이기", close) { vm.paste(t.at) }
+            MenuItem("글상자 넣기", close) { onText(t.at) }
+            if (StrokeClipboard.clip.value != null) MenuItem("클립보드 비우기", close) { StrokeClipboard.cancel() }
+        }
+    }
+}
+
+@Composable
+private fun MenuItem(label: String, close: () -> Unit, f: () -> Unit) = DropdownMenuItem({ Text(label) }, { close(); f() })
