@@ -5,16 +5,18 @@ import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import app.paperdiary.core.binder.PageKind
+import app.paperdiary.core.binder.weekStartOf
+import app.paperdiary.core.db.ExpenseState
 import app.paperdiary.core.db.PaperBg
+import app.paperdiary.core.db.WishState
 import app.paperdiary.core.geom.Box
 import app.paperdiary.core.geom.Frame
 import app.paperdiary.core.geom.Grid
 import java.time.DayOfWeek
 import java.time.LocalDate
-import java.time.temporal.TemporalAdjusters
 
 /*
- * DB v9. 이 파일을 바꾸면 core/.../db/Schema.kt 의 FRESH_V9 와 이전 단계(steps)도 같이 바꿔요.
+ * DB v10. 이 파일을 바꾸면 core/.../db/Schema.kt 의 FRESH_V10 과 이전 단계(steps)도 같이 바꿔요.
  * 기본값(@ColumnInfo defaultValue)은 마이그레이션 SQL의 DEFAULT 와 글자까지 같아야 Room 검사를 통과해요.
  */
 
@@ -30,10 +32,11 @@ data class StrokeEntity(
     @ColumnInfo(defaultValue = "1") val layer: Int = 1,          // ⑨ 0 = 형광펜, 1 = 펜
     val inputs: ByteArray,                                       // core InputCodec 형식
     val createdAt: Long,
+    val inkGroupId: String? = null,                              // v10 지출 한 줄 묶음 = expense.ink_group_id (1:N)
 ) {
     override fun equals(other: Any?) = other is StrokeEntity && other.id == id && other.pageId == pageId &&
         other.ownerId == ownerId && other.colorArgb == colorArgb && other.sizeMm == sizeMm &&
-        other.layer == layer && other.inputs.contentEquals(inputs)
+        other.layer == layer && other.inkGroupId == inkGroupId && other.inputs.contentEquals(inputs)
     override fun hashCode() = id.hashCode()
 }
 
@@ -80,10 +83,10 @@ enum class WidgetType {
     }
 }
 
-/** 일정 위젯이 보여 주는 단위의 첫날로 맞춰요 (월간 → 1일, 주간 → 월요일, 하루 → 그날) */
-fun WidgetType.calendarStart(d: LocalDate): LocalDate = when (this) {
+/** 일정 위젯이 보여 주는 단위의 첫날로 맞춰요 (월간 → 1일, 주간 → 주 시작 요일, 하루 → 그날) */
+fun WidgetType.calendarStart(d: LocalDate, weekStart: DayOfWeek): LocalDate = when (this) {
     WidgetType.MONTH_CAL -> d.withDayOfMonth(1)
-    WidgetType.WEEK_LEFT, WidgetType.WEEK_RIGHT -> d.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+    WidgetType.WEEK_LEFT, WidgetType.WEEK_RIGHT -> weekStartOf(d, weekStart)
     else -> d
 }
 
@@ -184,6 +187,66 @@ data class TemplateEntity(
     val layoutJson: String,
     val createdAt: Long,
     @ColumnInfo(defaultValue = "0") val lastUsed: Long = 0,
+)
+
+// ── v10 위클리 블록 (DESIGN.md §3 · §6-2 · §6-4). date = LocalDate.toEpochDay() ──
+
+/** §3 위시리스트 한 줄. date = 그 주 첫날 */
+@Entity(tableName = "wish_item", indices = [Index("date")])
+data class WishItemEntity(
+    @PrimaryKey val id: String,
+    val date: Long,
+    val text: String? = null,
+    @ColumnInfo(defaultValue = "'THINKING'") val state: WishState = WishState.THINKING,
+    @ColumnInfo(defaultValue = "0") val sort: Int = 0,
+)
+
+/** §3 체크리스트 한 줄. date = 그 주 첫날 */
+@Entity(tableName = "checklist_item", indices = [Index("date")])
+data class ChecklistItemEntity(
+    @PrimaryKey val id: String,
+    val date: Long,
+    val text: String? = null,
+    @ColumnInfo(defaultValue = "0") val done: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val sort: Int = 0,
+)
+
+/** §6-4 해빗 이름 (최대 5줄은 화면 규칙) */
+@Entity(tableName = "habit")
+data class HabitEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    @ColumnInfo(defaultValue = "0") val sort: Int = 0,
+    @ColumnInfo(defaultValue = "0") val archived: Boolean = false,
+)
+
+/** §6-4 해빗 하루 체크. (date, habit_id) 유일 */
+@Entity(tableName = "habit_check", primaryKeys = ["date", "habit_id"], indices = [Index("date")])
+data class HabitCheckEntity(
+    val date: Long,
+    @ColumnInfo(name = "habit_id") val habitId: String,
+    @ColumnInfo(defaultValue = "0") val done: Boolean = false,
+)
+
+/** §6-4 무드 (하루 하나, level 1~5) */
+@Entity(tableName = "mood")
+data class MoodEntity(
+    @PrimaryKey val date: Long,
+    val level: Int,
+    val note: String? = null,
+)
+
+/**
+ * §6-3 지출 한 줄. (date, ink_group_id) 유일, 획은 StrokeEntity.inkGroupId로 이 줄을 가리켜요.
+ * amount는 원 단위, 숫자를 못 읽으면 null (state = NEEDS_CHECK)
+ */
+@Entity(tableName = "expense", primaryKeys = ["date", "ink_group_id"], indices = [Index("ink_group_id")])
+data class ExpenseEntity(
+    val date: Long,
+    @ColumnInfo(name = "ink_group_id") val inkGroupId: String,
+    val amount: Long? = null,
+    val memo: String? = null,
+    val state: ExpenseState,
 )
 
 val COVERS = listOf(0xFFF6D6D6, 0xFFFBE7C6, 0xFFCFE3D4, 0xFFD5E3F0, 0xFFE3D9F0)   // 분홍·버터·세이지·하늘·라벤더

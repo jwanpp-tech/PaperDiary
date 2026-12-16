@@ -11,7 +11,7 @@ import java.sql.Connection
 import java.sql.DriverManager
 
 /**
- * 진짜 SQLite에서 v1 → v9 이전을 돌려 봐요 (확인 목록 38′·41·46·60·73′·82, #276 "v1→v9 한 번에").
+ * 진짜 SQLite에서 v1 → v10 이전을 돌려 봐요 (확인 목록 38′·41·46·60·73′·82, #276 "v1→v9 한 번에").
  * Room의 스키마 검사 규칙(열 이름·형·NOT NULL·기본 키, 엔티티에 기본값이 있으면 그 값)을 그대로 따라 비교해요.
  */
 class MigrationTest {
@@ -59,10 +59,10 @@ class MigrationTest {
         }
     }
 
-    @Test fun v1_to_v9_matches_fresh_room_schema() {
-        v(9)
+    @Test fun v1_to_v10_matches_fresh_room_schema() {
+        v(10)
         val fresh = DriverManager.getConnection("jdbc:sqlite::memory:")
-        fresh.createStatement().use { st -> Schema.FRESH_V9.forEach { st.execute(it) } }
+        fresh.createStatement().use { st -> Schema.FRESH_V10.forEach { st.execute(it) } }
         assertEquals(tables(fresh), tables(c))
         for (tb in tables(fresh)) {
             val want = cols(fresh, tb); val got = cols(c, tb)
@@ -79,12 +79,58 @@ class MigrationTest {
         fresh.close()
     }
 
-    @Test fun every_start_version_reaches_v9() {
-        for (start in 1..9) {
+    @Test fun every_start_version_reaches_v10() {
+        for (start in 1..10) {
             c.close(); c = DriverManager.getConnection("jdbc:sqlite::memory:")
-            v(start); if (start < 9) Schema.migrate(t, start)
+            v(start); if (start < 10) Schema.migrate(t, start)
             assertEquals("v$start", 16, cols(c, "PageEntity").size)
+            assertTrue("v$start", "inkGroupId" in cols(c, "StrokeEntity"))
+            assertTrue("v$start", tables(c).containsAll(Schema.V10_TABLES))
         }
+    }
+
+    @Test fun v9_to_v10_keeps_strokes_and_adds_null_ink_group() {   // DESIGN.md §7-2
+        v(9)
+        t.exec("INSERT INTO PageEntity (id, date, background) VALUES ('p', '2026-12-14', 'GRID')")
+        t.exec("INSERT INTO StrokeEntity (id, pageId, brushFamily, colorArgb, sizeMm, inputs, createdAt) VALUES ('s', 'p', 'pressurePen', 7, 0.5, x'0102', 3)")
+        Schema.migrate(t, 9)
+        val r = q("SELECT pageId, colorArgb, inputs, inkGroupId FROM StrokeEntity").single()
+        assertEquals("p", r[0]); assertEquals(7, r[1])
+        assertTrue((r[2] as ByteArray).contentEquals(byteArrayOf(1, 2)))
+        assertEquals(null, r[3])
+        assertEquals("2026-12-14", one("SELECT date FROM PageEntity"))           // 기존 속지 date는 ISO 글자 그대로
+        for (tb in Schema.V10_TABLES) assertEquals(tb, 0L, (one("SELECT COUNT(*) FROM `$tb`") as Number).toLong())
+    }
+
+    @Test fun v9_with_existing_ink_group_column_keeps_values() {   // AddColumnIfMissing
+        v(9)
+        t.exec("ALTER TABLE StrokeEntity ADD COLUMN inkGroupId TEXT")
+        t.exec("INSERT INTO StrokeEntity (id, pageId, brushFamily, colorArgb, sizeMm, inputs, createdAt, inkGroupId) VALUES ('s', 'p', 'marker', 0, 0.5, x'00', 1, 'g1')")
+        Schema.migrate(t, 9)
+        assertEquals("g1", one("SELECT inkGroupId FROM StrokeEntity"))
+    }
+
+    @Test fun v10_tables_bump_change_seq() {
+        v(10)
+        fun seq() = (one("SELECT value FROM MetaEntity WHERE key='changeSeq'") as Number).toLong()
+        val before = seq()
+        t.exec("INSERT INTO expense (date, ink_group_id, amount, state) VALUES (20801, 'g1', 4500, 'RECOGNIZED')")
+        t.exec("UPDATE expense SET state = 'CONFIRMED' WHERE ink_group_id = 'g1'")
+        t.exec("INSERT INTO mood (date, level) VALUES (20801, 4)")
+        t.exec("INSERT INTO habit (id, name) VALUES ('h', '물')")
+        t.exec("INSERT INTO habit_check (date, habit_id, done) VALUES (20801, 'h', 1)")
+        t.exec("INSERT INTO wish_item (id, date) VALUES ('w', 20797)")
+        t.exec("INSERT INTO checklist_item (id, date) VALUES ('c', 20797)")
+        t.exec("DELETE FROM expense")
+        assertEquals(before + 8, seq())
+        assertEquals("THINKING", one("SELECT state FROM wish_item"))
+    }
+
+    @Test fun expense_date_and_group_are_unique() {
+        v(10)
+        t.exec("INSERT INTO expense (date, ink_group_id, state) VALUES (1, 'g', 'NEEDS_CHECK')")
+        val dup = runCatching { t.exec("INSERT INTO expense (date, ink_group_id, state) VALUES (1, 'g', 'NEEDS_CHECK')") }
+        assertTrue(dup.isFailure)
     }
 
     @Test fun highlighter_strokes_move_to_lower_layer_in_v5() {   // 21
@@ -151,7 +197,7 @@ class MigrationTest {
     }
 
     @Test fun change_seq_counts_every_table_write() {   // 51
-        v(9)
+        v(10)
         val before = (one("SELECT value FROM MetaEntity WHERE key='changeSeq'") as Number).toLong()
         t.exec("INSERT INTO WidgetEntity (id, pageId, type, col, row, spanW, spanH) VALUES ('w', 'p', 'TODO', 0, 0, 2, 2)")
         t.exec("UPDATE WidgetEntity SET col = 1 WHERE id = 'w'")      // 획 수는 그대로, 위젯만 옮김
@@ -160,7 +206,7 @@ class MigrationTest {
     }
 
     @Test fun fresh_install_gets_triggers_too() {
-        c.createStatement().use { st -> Schema.FRESH_V9.forEach { st.execute(it) } }
+        c.createStatement().use { st -> Schema.FRESH_V10.forEach { st.execute(it) } }
         Schema.afterFreshCreate(t)
         t.exec("INSERT INTO StickerEntity (ref, addedAt) VALUES ('b:star', 0)")
         assertEquals(1L, (one("SELECT value FROM MetaEntity WHERE key='changeSeq'") as Number).toLong())
@@ -169,7 +215,7 @@ class MigrationTest {
     }
 
     @Test fun migrated_and_fresh_have_same_triggers() {
-        v(9)
+        v(10)
         val n = (one("SELECT COUNT(*) FROM sqlite_master WHERE type='trigger'") as Number).toInt()
         assertTrue(n == Schema.TRACKED.size * 3)
     }

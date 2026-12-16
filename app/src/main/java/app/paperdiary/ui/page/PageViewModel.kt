@@ -47,6 +47,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
 import java.util.concurrent.ConcurrentHashMap
@@ -129,6 +130,7 @@ class PageViewModel(private val g: AppGraph, val pageId: String) : ViewModel() {
     val page: StateFlow<PageEntity?> = repo.dao.pageFlow(pageId).stateIn(viewModelScope, SharingStarted.Eagerly, null)
     val widgets: StateFlow<List<WidgetEntity>> = repo.widgets(pageId).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val items: StateFlow<List<FreeItemEntity>> = repo.items(pageId).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val weekStart: StateFlow<DayOfWeek> = g.weekStart.day                // DESIGN.md §6-4
 
     private val strokeCache = ConcurrentHashMap<String, Stroke>()
     private fun keyOf(r: StrokeEntity) = "${r.id}|${r.colorArgb}|${r.sizeMm}|${r.inputs.contentHashCode()}"
@@ -323,7 +325,7 @@ class PageViewModel(private val g: AppGraph, val pageId: String) : ViewModel() {
                 taken += Grid.box(spot.first, spot.second, sw, sh)
                 WidgetEntity(uuid(), pageId, type, spot.first, spot.second, sw, sh, z = z++,
                     angle = if (type == WidgetType.POLAROID) -4f else 0f,
-                    payload = if (type.isCalendar && dateless) type.calendarStart(today).toString() else "")
+                    payload = if (type.isCalendar && dateless) type.calendarStart(today, weekStart.value).toString() else "")
             }
             commitLocked(Edit(wAfter = added))
             onAdded(added.map { it.id })
@@ -510,7 +512,7 @@ class PageViewModel(private val g: AppGraph, val pageId: String) : ViewModel() {
                 else -> date to date.plusDays(1)
             }
         ) else widgets.value.mapNotNull { w ->                     // 날짜 없는 페이지: 일정 위젯마다 자기 기간
-            w.calendarDate(null)?.let { w.type.calendarRange(w.type.calendarStart(it)) }
+            w.calendarDate(null)?.let { w.type.calendarRange(w.type.calendarStart(it, weekStart.value)) }
         }
         if (ranges.isEmpty()) { events.value = emptyList(); return@launch }
         events.value = g.calendar.events(ranges.minOf { it.first }, ranges.maxOf { it.second })
@@ -518,9 +520,9 @@ class PageViewModel(private val g: AppGraph, val pageId: String) : ViewModel() {
     init {
         viewModelScope.launch {
             // 속지가 바뀌거나, 일정 위젯이 생기거나 날짜를 옮기면 다시 읽어요
-            combine(page, widgets.map { ws -> ws.filter { it.type.isCalendar }.map { it.payload } }) { p, k -> p to k }
+            combine(page, widgets.map { ws -> ws.filter { it.type.isCalendar }.map { it.payload } }, weekStart) { p, k, ws -> Triple(p, k, ws) }
                 .distinctUntilChanged()
-                .collect { (p, _) -> if (p != null) refreshCalendar() }
+                .collect { (p, _, _) -> if (p != null) refreshCalendar() }
         }
     }
 

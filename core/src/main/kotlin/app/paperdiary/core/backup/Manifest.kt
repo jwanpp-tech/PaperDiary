@@ -16,6 +16,7 @@ data class Manifest(
     val changeSeq: Long = 0,                 // ⑪-3′ 스냅숏 시점의 변경 번호
     val withMedia: Boolean = true,           // ⑫-7 "사진 빼고 백업"이면 false
     val counts: Map<String, Int>,            // diaries·pages·strokes·widgets·freeItems·stickers·templates·freePages
+                                             // + v10 wishItems·checklistItems·habits·habitChecks·moods·expenses
     val sha256: Map<String, String>,         // 파일 이름 → 해시
 ) {
     companion object {

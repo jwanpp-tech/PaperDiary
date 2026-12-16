@@ -13,7 +13,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * 기기(또는 에뮬레이터)에서 진짜 Room으로 v1 → v9를 열어 봐요.
+ * 기기(또는 에뮬레이터)에서 진짜 Room으로 v1 → v10을 열어 봐요.
  * Room은 열 때 엔티티와 실제 표를 비교해서, 하나라도 다르면 IllegalStateException을 던져요.
  * → 이 테스트가 녹색이면 "마이그레이션 SQL = 엔티티" 가 기기에서도 맞다는 뜻이에요 (#276 A 통과 기준).
  *
@@ -42,7 +42,7 @@ class MigrationInstrumentedTest {
     }
 
     @Test fun every_old_version_opens_with_room_and_keeps_strokes() = runBlocking {
-        for (v in 1..9) {
+        for (v in 1..10) {
             clean()
             createAt(v) {
                 execSQL("INSERT INTO PageEntity (id, date, background) VALUES ('p1', '2026-12-07', 'PLAIN')")

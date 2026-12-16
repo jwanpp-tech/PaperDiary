@@ -220,14 +220,22 @@ class BackupRepo(
             }
         }.getOrDefault(false)
 
+        /** v10 개수는 manifest에 있을 때만 비교해요 (v9 이하 백업은 이 표가 이전 뒤 비어 있어요) */
         private fun Map<String, Int>.matches(expect: Map<String, Int>) =
-            listOf("diaries", "pages", "strokes", "widgets", "freeItems").all { this[it] == expect[it] }
+            listOf("diaries", "pages", "strokes", "widgets", "freeItems").all { this[it] == expect[it] } &&
+                SnapshotInfo.V10_COUNTS.keys.all { it !in expect || this[it] == expect[it] }
     }
 }
 
 /** 스냅숏에서 읽는 것들 (라이브 DB가 아니라 스냅숏 기준 ⑪-3′) */
 data class SnapshotInfo(val counts: Map<String, Int>, val changeSeq: Long, val allMedia: Set<String>, val artOnly: Set<String>) {
     companion object {
+        /** v10 표 6개 (counts 이름 → 표 이름). v9 이하 백업 manifest에는 없어요 */
+        val V10_COUNTS = mapOf(
+            "wishItems" to "wish_item", "checklistItems" to "checklist_item", "habits" to "habit",
+            "habitChecks" to "habit_check", "moods" to "mood", "expenses" to "expense",
+        )
+
         fun read(f: File): SnapshotInfo = SQLiteDatabase.openDatabase(f.path, null, SQLiteDatabase.OPEN_READONLY).use { d ->
             fun count(sql: String) = d.rawQuery(sql, null).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
             fun list(sql: String) = d.rawQuery(sql, null).use { c -> buildSet { while (c.moveToNext()) c.getString(0)?.let(::add) } }
@@ -240,7 +248,7 @@ data class SnapshotInfo(val counts: Map<String, Int>, val changeSeq: Long, val a
                 "stickers" to count("SELECT COUNT(*) FROM StickerEntity"),
                 "templates" to count("SELECT COUNT(*) FROM TemplateEntity"),
                 "freePages" to count("SELECT COUNT(*) FROM PageEntity WHERE kind = 'FREE'"),
-            )
+            ) + V10_COUNTS.mapValues { (_, table) -> count("SELECT COUNT(*) FROM `$table`") }
             val seq = d.rawQuery("SELECT value FROM MetaEntity WHERE key = 'changeSeq'", null).use { c -> if (c.moveToFirst()) c.getLong(0) else 0L }
             val art = list("SELECT substr(art, 3) FROM PageEntity WHERE art LIKE 'm:%'") +
                 list("SELECT substr(art, 3) FROM TemplateEntity WHERE art LIKE 'm:%'")

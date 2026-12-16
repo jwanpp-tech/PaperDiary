@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import app.paperdiary.core.binder.weekStartOf
 import app.paperdiary.data.calendar.CalEvent
 import app.paperdiary.data.db.WidgetEntity
 import app.paperdiary.data.db.WidgetType
@@ -29,7 +30,6 @@ import kotlinx.serialization.json.Json
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
-import java.time.temporal.TemporalAdjusters
 import kotlin.math.roundToInt
 
 private val json = Json { ignoreUnknownKeys = true }
@@ -45,6 +45,7 @@ class WidgetLook(
     val photo: ImageBitmap?,
     val pomodoroEndAt: Long?,
     val now: Long,
+    val weekStart: DayOfWeek = DayOfWeek.MONDAY,               // DESIGN.md §6-4 week_start
 )
 
 /** 위젯 로컬 좌표(mm)로 그려요. (0,0) = 회전 전 상자 왼쪽 위. 회전은 바깥 graphicsLayer가 해요 */
@@ -63,7 +64,7 @@ fun DrawScope.drawWidget(w: WidgetEntity, ppm: Float, look: WidgetLook) {
     }
     when (w.type) {
         WidgetType.WEEK_LEFT, WidgetType.WEEK_RIGHT -> {
-            val mon = w.calendarDate(look.pageDate)?.let { w.type.calendarStart(it) } ?: return frame(bw, bh, ppm)
+            val mon = w.calendarDate(look.pageDate)?.let { w.type.calendarStart(it, look.weekStart) } ?: return frame(bw, bh, ppm)
             val days = if (w.type == WidgetType.WEEK_LEFT) (0L..2L) else (3L..6L)
             val h = bh / days.count()
             days.forEachIndexed { i, k ->
@@ -76,8 +77,8 @@ fun DrawScope.drawWidget(w: WidgetEntity, ppm: Float, look: WidgetLook) {
                 }
             }
         }
-        WidgetType.MONTH_CAL -> monthGrid(w.calendarDate(look.pageDate) ?: return, bw, bh, ppm, look.events, big = true)
-        WidgetType.MINI_CAL -> { frame(bw, bh, ppm); monthGrid(look.pageDate ?: LocalDate.now(), bw, bh, ppm, emptyList(), big = false) }
+        WidgetType.MONTH_CAL -> monthGrid(w.calendarDate(look.pageDate) ?: return, bw, bh, ppm, look.events, big = true, look.weekStart)
+        WidgetType.MINI_CAL -> { frame(bw, bh, ppm); monthGrid(look.pageDate ?: LocalDate.now(), bw, bh, ppm, emptyList(), big = false, look.weekStart) }
         WidgetType.DAY_TIMELINE -> {
             val d = w.calendarDate(look.pageDate) ?: return
             val hours = 6..23; val rowH = bh / (hours.count() + 1)
@@ -152,9 +153,9 @@ private fun DrawScope.eventChip(ev: CalEvent, x: Float, y: Float, w: Float, ppm:
     text(t, x + 0.8f, y + 2.6f, ppm, 2.5f, PaperColors.Body, maxWidthMm = w - 1.6f)
 }
 
-private fun DrawScope.monthGrid(any: LocalDate, bw: Float, bh: Float, ppm: Float, events: List<CalEvent>, big: Boolean) {
+private fun DrawScope.monthGrid(any: LocalDate, bw: Float, bh: Float, ppm: Float, events: List<CalEvent>, big: Boolean, weekStart: DayOfWeek) {
     val ym = YearMonth.from(any)
-    val first = ym.atDay(1).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+    val first = weekStartOf(ym.atDay(1), weekStart)
     val head = if (big) 7f else 5f
     val cw = bw / 7f; val ch = (bh - head) / 6f
     text("${ym.monthValue}월", 1.5f, head - 1.5f, ppm, if (big) 4.2f else 3f, PaperColors.Ink, bold = true)

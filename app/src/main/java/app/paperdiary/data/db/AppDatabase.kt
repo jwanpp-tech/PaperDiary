@@ -14,6 +14,8 @@ import app.paperdiary.core.db.SqlTarget
     entities = [
         StrokeEntity::class, PageEntity::class, WidgetEntity::class, FreeItemEntity::class,
         DiaryEntity::class, MetaEntity::class, StickerEntity::class, TemplateEntity::class,
+        WishItemEntity::class, ChecklistItemEntity::class, HabitEntity::class, HabitCheckEntity::class,
+        MoodEntity::class, ExpenseEntity::class,
     ],
     exportSchema = true,
 )
@@ -43,7 +45,7 @@ fun SupportSQLiteDatabase.asTarget(): SqlTarget = object : SqlTarget {
     }
 }
 
-/** core Schema.steps 를 Room Migration 으로 (1→2 … 8→9) */
+/** core Schema.steps 를 Room Migration 으로 (1→2 … 9→10) */
 val MIGRATIONS: Array<Migration> = Schema.steps.keys.sorted().map { from ->
     object : Migration(from, from + 1) {
         override fun migrate(db: SupportSQLiteDatabase) = Schema.steps.getValue(from).forEach { it.apply(db.asTarget()) }

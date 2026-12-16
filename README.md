@@ -69,7 +69,7 @@ PaperDiary/
 대신 Kotlin 컴파일러로 문법 검사만 돌려 **문법 오류는 없음**을 확인했어요. 첫 Gradle 동기화에서 오류가 나면 아래 순서로 보면 빨라요.
 
 1. **`ink/InkCompat.kt`** — androidx.ink가 알파라 버전마다 이름이 달라요 (`StockBrushes.pressurePenLatest` ↔ `pressurePen()`, `addOrThrow` ↔ `add`, `Stroke(brush, batch)` 인자 형). ink 호출은 이 파일에만 있어요.
-2. **Room 기본값** — 엔티티의 `@ColumnInfo(defaultValue = "'DAILY'")`처럼 글자 기본값에 작은따옴표를 넣었어요. Room이 다르게 원하면 `MigrationInstrumentedTest`가 바로 알려 줘요 (core `Schema.FRESH_V9`도 같이 맞추기).
+2. **Room 기본값** — 엔티티의 `@ColumnInfo(defaultValue = "'DAILY'")`처럼 글자 기본값에 작은따옴표를 넣었어요. Room이 다르게 원하면 `MigrationInstrumentedTest`가 바로 알려 줘요 (core `Schema.FRESH_V10`도 같이 맞추기).
 3. **라이브러리 버전** — `gradle/libs.versions.toml` 한곳에 모았어요. Studio가 올리라고 하면 올려도 돼요 (ink만 1번 확인).
 
 ## 🔧 다시 쓴 부분 (원본 초안을 읽지 못해서)

@@ -51,6 +51,12 @@ object Labels {
 
 fun mondayOf(d: LocalDate): LocalDate = d.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
 
+/** DESIGN.md §6-4 week_start 값(1~7, ISO 요일) → 요일. 없거나 범위 밖이면 월요일 */
+fun weekStartFromMeta(v: Long?): DayOfWeek = v?.takeIf { it in 1L..7L }?.let { DayOfWeek.of(it.toInt()) } ?: DayOfWeek.MONDAY
+
+/** d가 들어 있는 주의 첫날 (start 요일 기준) */
+fun weekStartOf(d: LocalDate, start: DayOfWeek): LocalDate = d.with(TemporalAdjusters.previousOrSame(start))
+
 /**
  * ④-3 + ⑭-3 바인더 순서. 속지는 계산만 하고, DB 행은 처음 열 때 생겨요 (④-4).
  *

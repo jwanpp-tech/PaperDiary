@@ -118,4 +118,6 @@ interface DiaryDao {
     @Query("SELECT * FROM MetaEntity WHERE `key` LIKE 'pen.my.%' ORDER BY `key`") suspend fun myColorRows(): List<MetaEntity>
     @Query("DELETE FROM MetaEntity WHERE `key` LIKE 'pen.my.%'") suspend fun clearMyColors()
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putMeta(rows: List<MetaEntity>)
+
+    @Query("SELECT `value` FROM MetaEntity WHERE `key` = :key") suspend fun metaValue(key: String): Long?
 }

@@ -5,6 +5,7 @@ import android.content.Context
 import app.paperdiary.data.BinderRepo
 import app.paperdiary.data.DiaryRepository
 import app.paperdiary.data.MyColorStore
+import app.paperdiary.data.WeekStartStore
 import app.paperdiary.ui.page.PenTools
 import app.paperdiary.data.backup.AutoBackupWorker
 import app.paperdiary.data.backup.BackupRepo
@@ -37,6 +38,7 @@ class AppGraph(ctx: Context) {
     val backup by lazy { BackupRepo(app, { db }, ::closeDb, media) }
     val sweeper by lazy { MediaSweeper(db.dao(), media) { backup.prefs.restoreActive } }
     val myColors by lazy { MyColorStore { db } }
+    val weekStart by lazy { WeekStartStore { db } }
 }
 
 class DiaryApp : Application() {
@@ -52,6 +54,7 @@ class DiaryApp : Application() {
         PenTools.saveMyColors = { list -> appScope.launch { runCatching { graph.myColors.save(list) } } }
         appScope.launch {
             runCatching { PenTools.myColors.value = graph.myColors.load() }   // 펜 내 색 (DESIGN.md §5)
+            runCatching { graph.weekStart.load() }                            // 주 시작 요일 (DESIGN.md §6-4)
             runCatching { graph.binder.purgeTrash() }   // 2. 휴지통 7일 (⑭)
             runCatching { graph.sweeper.sweep() }       // 3. 쓰지 않는 그림 정리 (⑫-6′ · ⑬-5′)
         }

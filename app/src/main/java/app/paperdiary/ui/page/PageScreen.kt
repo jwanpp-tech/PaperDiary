@@ -91,6 +91,7 @@ fun PageScreen(pageId: String, leaf: Leaf, active: Boolean, onTurn: (Int) -> Uni
     val selection by vm.selection.collectAsState()
     val itemPreview by vm.itemPreview.collectAsState()
     val events by vm.events.collectAsState()
+    val weekStart by vm.weekStart.collectAsState()
     val pomodoro by vm.pomodoroEnd.collectAsState()
     val clip by StrokeClipboard.clip.collectAsState()
 
@@ -150,7 +151,7 @@ fun PageScreen(pageId: String, leaf: Leaf, active: Boolean, onTurn: (Int) -> Uni
                     .size(with(density) { (b.width * ppm).toDp() }, with(density) { (b.height * ppm).toDp() })
                     .graphicsLayer { rotationZ = w.angle }
             ) {
-                drawWidget(w, ppm, WidgetLook(pageDate, events, calendarAllowed, photo, pomodoro[w.id], now))
+                drawWidget(w, ppm, WidgetLook(pageDate, events, calendarAllowed, photo, pomodoro[w.id], now, weekStart))
                 if (selection == Sel.Widget(w.id)) drawRect(PaperColors.Accent, style = Stroke(2f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f))))
             }
         }

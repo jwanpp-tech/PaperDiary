@@ -3,7 +3,7 @@ package app.paperdiary.core.db
 /**
  * DB 이전(마이그레이션) SQL을 한곳에 모았어요.
  * - 앱: Room `Migration`이 이 단계를 그대로 실행해요 (app/.../db/Migrations.kt)
- * - 테스트: core 테스트가 진짜 SQLite에서 v1 → v9를 돌려 검사해요 (MigrationTest)
+ * - 테스트: core 테스트가 진짜 SQLite에서 v1 → v10을 돌려 검사해요 (MigrationTest)
  *
  * 원칙 (#241·#243·#266): 기존 표는 새로 만들지 않고 **열만 더해요**. 필기·뷰포트·버전은 건드리지 않아요.
  */
@@ -30,9 +30,39 @@ sealed interface Op {
 /** 종이 배경. DB에는 이름으로 저장돼요 → 값은 더하기만 해요 */
 enum class PaperBg { PLAIN, LINED, GRID, DOT }
 
+/** DESIGN.md §6-3 지출 한 줄 상태. Room 기본 enum 이름 저장 (PaperBg와 같은 방식) → 값은 더하기만 해요 */
+enum class ExpenseState { RECOGNIZED, NEEDS_CHECK, CONFIRMED }
+
+/** §3 위시리스트: ○ 산 것 / ✕ 안 산 것 / △ 고민 중. 이름으로 저장 */
+enum class WishState { BOUGHT, SKIPPED, THINKING }
+
 object Schema {
-    const val VERSION = 9
+    const val VERSION = 10
     const val META_SEQ = "changeSeq"
+    /** DESIGN.md §6-4 주 시작 요일. MetaEntity 값 1~7 (ISO 요일, 1=월). 행이 없으면 월요일 */
+    const val META_WEEK_START = "week_start"
+
+    /** v10 새 표 (DESIGN.md §6-4). 날짜는 모두 epochDay(INTEGER) */
+    val V10_TABLES = listOf("wish_item", "checklist_item", "habit", "habit_check", "mood", "expense")
+
+    private val V10_CREATE: List<String> = listOf(
+        """CREATE TABLE IF NOT EXISTS `wish_item` (`id` TEXT NOT NULL, `date` INTEGER NOT NULL, `text` TEXT,
+            `state` TEXT NOT NULL DEFAULT 'THINKING', `sort` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`id`))""",
+        "CREATE INDEX IF NOT EXISTS `index_wish_item_date` ON `wish_item` (`date`)",
+        """CREATE TABLE IF NOT EXISTS `checklist_item` (`id` TEXT NOT NULL, `date` INTEGER NOT NULL, `text` TEXT,
+            `done` INTEGER NOT NULL DEFAULT 0, `sort` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`id`))""",
+        "CREATE INDEX IF NOT EXISTS `index_checklist_item_date` ON `checklist_item` (`date`)",
+        """CREATE TABLE IF NOT EXISTS `habit` (`id` TEXT NOT NULL, `name` TEXT NOT NULL,
+            `sort` INTEGER NOT NULL DEFAULT 0, `archived` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`id`))""",
+        """CREATE TABLE IF NOT EXISTS `habit_check` (`date` INTEGER NOT NULL, `habit_id` TEXT NOT NULL,
+            `done` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`date`, `habit_id`))""",
+        "CREATE INDEX IF NOT EXISTS `index_habit_check_date` ON `habit_check` (`date`)",
+        """CREATE TABLE IF NOT EXISTS `mood` (`date` INTEGER NOT NULL, `level` INTEGER NOT NULL, `note` TEXT,
+            PRIMARY KEY(`date`))""",
+        """CREATE TABLE IF NOT EXISTS `expense` (`date` INTEGER NOT NULL, `ink_group_id` TEXT NOT NULL,
+            `amount` INTEGER, `memo` TEXT, `state` TEXT NOT NULL, PRIMARY KEY(`date`, `ink_group_id`))""",
+        "CREATE INDEX IF NOT EXISTS `index_expense_ink_group_id` ON `expense` (`ink_group_id`)",
+    )
 
     /** v1 처음 모양 (① 종이 + 손글씨) */
     val V1: List<String> = listOf(
@@ -60,7 +90,7 @@ object Schema {
     val TRACKED = listOf(
         "StrokeEntity", "PageEntity", "WidgetEntity", "FreeItemEntity", "DiaryEntity",
         "StickerEntity", "TemplateEntity",
-    )
+    ) + V10_TABLES
 
     /** from → from+1 */
     val steps: Map<Int, List<Op>> = mapOf(
@@ -158,6 +188,10 @@ object Schema {
                 `lastUsed` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`id`))"""
             ),
         ) + changeSeqTriggers("TemplateEntity"),
+        // v10 (DESIGN.md §6-4): 획-지출 연결 열 + 위클리 블록 표 6개. 기존 표·데이터는 그대로
+        9 to listOf<Op>(
+            Op.AddColumnIfMissing("StrokeEntity", "inkGroupId", "TEXT"),
+        ) + V10_CREATE.map(Op::Sql) + V10_TABLES.flatMap(::changeSeqTriggers),
     )
 
     fun migrate(t: SqlTarget, from: Int, to: Int = VERSION) {
@@ -172,14 +206,15 @@ object Schema {
     }
 
     /**
-     * 새로 설치했을 때 Room이 엔티티로 만드는 v9 모양.
+     * 새로 설치했을 때 Room이 엔티티로 만드는 v10 모양.
      * app의 엔티티(Entities.kt)를 바꾸면 여기도 같이 바꿔요 → MigrationTest가 둘을 비교해요.
      * (기기에서는 app/androidTest의 MigrationInstrumentedTest가 진짜 Room 스키마와 다시 비교해요)
      */
-    val FRESH_V9: List<String> = listOf(
+    val FRESH_V10: List<String> = listOf(
         """CREATE TABLE `StrokeEntity` (`id` TEXT NOT NULL, `pageId` TEXT NOT NULL, `ownerId` TEXT,
             `brushFamily` TEXT NOT NULL, `colorArgb` INTEGER NOT NULL, `sizeMm` REAL NOT NULL,
-            `layer` INTEGER NOT NULL DEFAULT 1, `inputs` BLOB NOT NULL, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`id`))""",
+            `layer` INTEGER NOT NULL DEFAULT 1, `inputs` BLOB NOT NULL, `createdAt` INTEGER NOT NULL,
+            `inkGroupId` TEXT, PRIMARY KEY(`id`))""",
         "CREATE INDEX `index_StrokeEntity_pageId` ON `StrokeEntity` (`pageId`)",
         """CREATE TABLE `PageEntity` (`id` TEXT NOT NULL, `date` TEXT, `background` TEXT NOT NULL,
             `lastScale` REAL NOT NULL, `lastOffsetX` REAL NOT NULL, `lastOffsetY` REAL NOT NULL,
@@ -208,5 +243,20 @@ object Schema {
         """CREATE TABLE `TemplateEntity` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `background` TEXT NOT NULL,
             `art` TEXT, `layoutJson` TEXT NOT NULL, `createdAt` INTEGER NOT NULL,
             `lastUsed` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`id`))""",
+        """CREATE TABLE `wish_item` (`id` TEXT NOT NULL, `date` INTEGER NOT NULL, `text` TEXT,
+            `state` TEXT NOT NULL DEFAULT 'THINKING', `sort` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`id`))""",
+        "CREATE INDEX `index_wish_item_date` ON `wish_item` (`date`)",
+        """CREATE TABLE `checklist_item` (`id` TEXT NOT NULL, `date` INTEGER NOT NULL, `text` TEXT,
+            `done` INTEGER NOT NULL DEFAULT 0, `sort` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`id`))""",
+        "CREATE INDEX `index_checklist_item_date` ON `checklist_item` (`date`)",
+        """CREATE TABLE `habit` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `sort` INTEGER NOT NULL DEFAULT 0,
+            `archived` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`id`))""",
+        """CREATE TABLE `habit_check` (`date` INTEGER NOT NULL, `habit_id` TEXT NOT NULL,
+            `done` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`date`, `habit_id`))""",
+        "CREATE INDEX `index_habit_check_date` ON `habit_check` (`date`)",
+        "CREATE TABLE `mood` (`date` INTEGER NOT NULL, `level` INTEGER NOT NULL, `note` TEXT, PRIMARY KEY(`date`))",
+        """CREATE TABLE `expense` (`date` INTEGER NOT NULL, `ink_group_id` TEXT NOT NULL, `amount` INTEGER,
+            `memo` TEXT, `state` TEXT NOT NULL, PRIMARY KEY(`date`, `ink_group_id`))""",
+        "CREATE INDEX `index_expense_ink_group_id` ON `expense` (`ink_group_id`)",
     )
 }
