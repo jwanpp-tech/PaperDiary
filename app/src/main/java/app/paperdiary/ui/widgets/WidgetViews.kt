@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import app.paperdiary.core.binder.weekDays
 import app.paperdiary.core.binder.weekStartOf
 import app.paperdiary.core.weekly.RetroStyle
 import app.paperdiary.data.WeekData
@@ -117,7 +118,10 @@ fun DrawScope.drawWidget(w: WidgetEntity, ppm: Float, look: WidgetLook) {
             frame(bw, bh, ppm)
             val g = WidgetGeom.habitGrid(w)
             val checks = runCatching { json.decodeFromString<HabitPayload>(w.payload).checks }.getOrDefault(emptyList())
-            DOW.forEachIndexed { i, d -> text(d, g.left + g.cell * i + g.cell * 0.3f, 5.5f, ppm, 2.8f, SOFT) }
+            // 머리줄 요일은 주 시작 요일부터 (§6-4). 체크는 칸 순서로 저장돼요 (payload, 날짜 없음)
+            weekDays(look.weekStart).forEachIndexed { i, d ->
+                text(DOW[d.value - 1], g.left + g.cell * i + g.cell * 0.3f, 5.5f, ppm, 2.8f, if (d == DayOfWeek.SUNDAY) PaperColors.Sunday else SOFT)
+            }
             repeat(g.rows) { r ->
                 val y = g.top + r * WidgetGeom.ROW_MM
                 drawLine(LINE, Offset(px(1f), px(y + WidgetGeom.ROW_MM)), Offset(px(bw - 1f), px(y + WidgetGeom.ROW_MM)), px(0.2f))

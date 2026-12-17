@@ -42,33 +42,37 @@ data class Leaf(
 
 object Labels {
     private val DOW = listOf("월", "화", "수", "목", "금", "토", "일")
-    fun week(mon: LocalDate): String {
-        val sun = mon.plusDays(6)
-        return "${mon.monthValue}/${mon.dayOfMonth} ~ ${sun.monthValue}/${sun.dayOfMonth}"
+    fun week(first: LocalDate): String {
+        val last = first.plusDays(6)
+        return "${first.monthValue}/${first.dayOfMonth} ~ ${last.monthValue}/${last.dayOfMonth}"
     }
     fun day(d: LocalDate) = "${d.monthValue}/${d.dayOfMonth} (${DOW[d.dayOfWeek.value - 1]})"
 }
 
-fun mondayOf(d: LocalDate): LocalDate = d.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-
 /** DESIGN.md §6-4 week_start 값(1~7, ISO 요일) → 요일. 없거나 범위 밖이면 월요일 */
 fun weekStartFromMeta(v: Long?): DayOfWeek = v?.takeIf { it in 1L..7L }?.let { DayOfWeek.of(it.toInt()) } ?: DayOfWeek.MONDAY
 
-/** d가 들어 있는 주의 첫날 (start 요일 기준) */
+/** d가 들어 있는 주의 첫날 (start 요일 기준). 예전 mondayOf(d) = weekStartOf(d, MONDAY) */
 fun weekStartOf(d: LocalDate, start: DayOfWeek): LocalDate = d.with(TemporalAdjusters.previousOrSame(start))
+
+/** 주 첫날부터 7일의 요일 순서 (해빗·무드 머리줄) */
+fun weekDays(start: DayOfWeek): List<DayOfWeek> = (0L..6L).map { start.plus(it) }
 
 /**
  * ④-3 + ⑭-3 바인더 순서. 속지는 계산만 하고, DB 행은 처음 열 때 생겨요 (④-4).
  *
- * - 두 달에 걸친 주는 **목요일이 있는 달**에만 한 장
+ * - 주는 weekStart(§6-4 week_start, 기본 월요일)부터 7일
+ * - 두 달에 걸친 주는 **주 가운데 날(4번째 날)이 있는 달**에만 한 장 (월요일 시작이면 목요일 = ISO 규칙)
  * - 첫 달 앞쪽·마지막 달 뒤쪽 주도 품어서 기간 안 날짜가 빠지지 않아요
  * - FREE 속지는 anchorKey 뒤에 sortKey 순으로. 앞 속지가 없어지면 맨 뒤(TAIL 묶음)로 가요
+ * - 위클리 열쇠는 "W<주 첫날>"이라 week_start를 바꾸면 열쇠도 바뀌어요 (DESIGN.md §6-4 주의)
  */
 fun spineOf(
     d: DiarySpec,
     inserted: Set<String>,
     legacy: List<String>,
     free: List<FreePage> = emptyList(),
+    weekStart: DayOfWeek = DayOfWeek.MONDAY,
 ): List<Leaf> {
     val dated = buildList {
         val start = YearMonth.parse(d.startMonth)
@@ -76,20 +80,20 @@ fun spineOf(
             val ym = start.plusMonths(i.toLong())
             add(Leaf(PageKind.DIVIDER, "V$ym", "${ym.monthValue}월"))
             if ('M' in d.kinds) add(Leaf(PageKind.MONTHLY, "M$ym", "${ym.monthValue}월 먼슬리"))
-            var mon = mondayOf(ym.atDay(1))
-            while (mon <= ym.atEndOfMonth()) {
-                val thu = mon.plusDays(3)
-                val mine = YearMonth.from(thu) == ym ||
-                    (i == 0 && thu < ym.atDay(1)) ||
-                    (i == d.months - 1 && thu > ym.atEndOfMonth())
+            var first = weekStartOf(ym.atDay(1), weekStart)
+            while (first <= ym.atEndOfMonth()) {
+                val mid = first.plusDays(3)
+                val mine = YearMonth.from(mid) == ym ||
+                    (i == 0 && mid < ym.atDay(1)) ||
+                    (i == d.months - 1 && mid > ym.atEndOfMonth())
                 if (mine) {
-                    if ('W' in d.kinds) add(Leaf(PageKind.WEEKLY, "W$mon", Labels.week(mon)))
+                    if ('W' in d.kinds) add(Leaf(PageKind.WEEKLY, "W$first", Labels.week(first)))
                     for (k in 0L..6L) {
-                        val day = mon.plusDays(k)
+                        val day = first.plusDays(k)
                         if ('D' in d.kinds || "D$day" in inserted) add(Leaf(PageKind.DAILY, "D$day", Labels.day(day)))
                     }
                 }
-                mon = mon.plusWeeks(1)
+                first = first.plusWeeks(1)
             }
         }
         legacy.forEach { add(Leaf(PageKind.DAILY, it, "이전 속지")) }
@@ -109,8 +113,8 @@ fun spineOf(
 }
 
 /** ④-5 오늘 탭: 보던 속지 종류 그대로. (자리, 쪽지) */
-fun todayTarget(current: PageKind, today: LocalDate, spine: List<Leaf>): Pair<Int?, String?> {
-    val week = "W" + mondayOf(today)
+fun todayTarget(current: PageKind, today: LocalDate, spine: List<Leaf>, weekStart: DayOfWeek = DayOfWeek.MONDAY): Pair<Int?, String?> {
+    val week = "W" + weekStartOf(today, weekStart)
     val want = when (current) {
         PageKind.DAILY -> "D$today"
         PageKind.WEEKLY -> week

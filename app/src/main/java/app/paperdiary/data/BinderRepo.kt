@@ -20,6 +20,8 @@ import app.paperdiary.data.db.WidgetEntity
 import app.paperdiary.data.db.WidgetType
 import app.paperdiary.data.db.calendarStart
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.sync.withLock
@@ -34,7 +36,7 @@ data class TemplateChoice(
 )
 
 /** ④ 책장·바인더 + ⑭ 자유 속지. weekStart = DESIGN.md §6-4 주 시작 요일 */
-class BinderRepo(private val db: AppDatabase, private val weekStart: () -> DayOfWeek = { DayOfWeek.MONDAY }) {
+class BinderRepo(private val db: AppDatabase, private val weekStart: StateFlow<DayOfWeek> = MutableStateFlow(DayOfWeek.MONDAY)) {
     private val dao = db.dao()
 
     fun diaries() = dao.diaries()
@@ -64,13 +66,17 @@ class BinderRepo(private val db: AppDatabase, private val weekStart: () -> DayOf
     }
 
     fun spine(diaryId: String): Flow<Pair<DiaryEntity, List<Leaf>>> = combine(
-        dao.diary(diaryId).filterNotNull(), dao.insertedDailies(diaryId), dao.legacyKeys(diaryId), dao.freePages(diaryId),
-    ) { d, ins, leg, free ->
+        dao.diary(diaryId).filterNotNull(), dao.insertedDailies(diaryId), dao.legacyKeys(diaryId), dao.freePages(diaryId), weekStart,
+    ) { d, ins, leg, free, ws ->
         d to spineOf(
             DiarySpec(d.startMonth, d.months, d.kinds), ins.toSet(), leg,
             free.map { FreePage(it.key, it.title ?: "속지", it.anchorKey ?: Ordering.TAIL, it.sortKey) },
+            weekStart = ws,
         )
     }
+
+    /** 오늘 탭·처음 열 속지가 쓰는 주 시작 요일 */
+    val currentWeekStart: DayOfWeek get() = weekStart.value
 
     fun pageIdOf(d: DiaryEntity, leaf: Leaf) = if (leaf.isLegacy) leaf.key.drop(1) else "${d.id}:${leaf.key}"
 
@@ -142,7 +148,7 @@ class BinderRepo(private val db: AppDatabase, private val weekStart: () -> DayOf
         val today = LocalDate.now()
         dao.upsertWidgets(layout.widgets.map {
             val type = WidgetType.valueOf(it.type)
-            val payload = if (type.needsAnchor && it.payload.isBlank()) type.calendarStart(today, weekStart()).toString() else it.payload
+            val payload = if (type.needsAnchor && it.payload.isBlank()) type.calendarStart(today, weekStart.value).toString() else it.payload
             WidgetEntity(uuid(), pageId, type, it.col, it.row, it.spanW, it.spanH, angle = it.angle, z = ++z, payload = payload)
         })
         dao.upsertItems(layout.items.map {

@@ -180,6 +180,12 @@
   - v10 때 월요일 고정 2곳을 week_start로 바꾼다
     - Entities.kt calendarStart(위클리 위젯)
     - WidgetViews.kt 157줄 근처(먼슬리 첫 칸)
+  - 바인더(Binder.kt)도 week_start를 따른다 (mondayOf → weekStartOf)
+    - 위클리 속지는 주 첫날부터 7일, 두 달에 걸친 주는 4번째 날이 있는 달에 (월요일 시작이면 목요일 = 지금과 같음)
+    - 오늘 탭·처음 열 속지도 같은 주 첫날로 찾는다
+    - 습관 위젯 머리줄 요일도 주 첫날부터. 체크는 칸 순서로 저장돼서 요일을 바꾸면 칸 이름만 바뀐다
+  - 주의: 위클리 속지 열쇠가 "W<주 첫날>"이라, 이미 쓴 위클리 속지가 있는 다이어리에서 week_start를 바꾸면
+    옛 속지가 바인더에서 안 보인다(지워지지는 않음). 설정 화면을 만들기 전에 열쇠 옮기기를 먼저 만든다
 - v9→v10 마이그레이션
   - 새 표 6개: CREATE TABLE IF NOT EXISTS
   - StrokeEntity.inkGroupId: AddColumnIfMissing으로 열만 더한다

@@ -9,9 +9,11 @@ import app.paperdiary.core.binder.PageKind
 import app.paperdiary.core.binder.Placement
 import app.paperdiary.core.binder.spineOf
 import app.paperdiary.core.binder.todayTarget
+import app.paperdiary.core.binder.weekDays
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.DayOfWeek
 import java.time.LocalDate
 
 class BinderTest {
@@ -23,6 +25,33 @@ class BinderTest {
         val decDivider = s.indexOfFirst { it.key == "V2026-12" }
         val janDivider = s.indexOfFirst { it.key == "V2027-01" }
         assertTrue(i in decDivider..janDivider)
+    }
+
+    @Test fun sunday_start_makes_sunday_weeks() {   // DESIGN.md §6-4 week_start = 7
+        val s = spineOf(dec, emptySet(), emptyList(), weekStart = DayOfWeek.SUNDAY)
+        val weeks = s.filter { it.kind == PageKind.WEEKLY }
+        assertTrue(weeks.all { LocalDate.parse(it.dateText).dayOfWeek == DayOfWeek.SUNDAY })
+        assertEquals(weeks.size, weeks.map { it.key }.toSet().size)
+        // 11/29(일)~12/5: 가운데 날 12/2가 12월 → 12월 칸막이 뒤
+        val i = s.indexOfFirst { it.key == "W2026-11-29" }
+        assertTrue(i > s.indexOfFirst { it.key == "V2026-12" } && i < s.indexOfFirst { it.key == "V2027-01" })
+        var d = LocalDate.parse("2026-11-29")
+        while (d < LocalDate.parse("2027-11-28")) { assertTrue("W$d", weeks.any { it.key == "W$d" }); d = d.plusWeeks(1) }
+        assertEquals("11/29 ~ 12/5", weeks.first { it.key == "W2026-11-29" }.label)
+    }
+
+    @Test fun today_target_uses_week_start() {
+        val s = spineOf(dec, emptySet(), emptyList(), weekStart = DayOfWeek.SUNDAY)
+        val wed = LocalDate.parse("2026-12-16")
+        assertEquals("W2026-12-13", s[todayTarget(PageKind.WEEKLY, wed, s, DayOfWeek.SUNDAY).first!!].key)
+        val mon = spineOf(dec, emptySet(), emptyList())
+        assertEquals("W2026-12-14", mon[todayTarget(PageKind.WEEKLY, wed, mon).first!!].key)   // 기본은 월요일 그대로
+    }
+
+    @Test fun week_days_start_from_week_start() {
+        assertEquals(DayOfWeek.SUNDAY, weekDays(DayOfWeek.SUNDAY).first())
+        assertEquals(DayOfWeek.SATURDAY, weekDays(DayOfWeek.SUNDAY).last())
+        assertEquals(DayOfWeek.entries.toList(), weekDays(DayOfWeek.MONDAY))
     }
 
     @Test fun first_month_keeps_leading_week() {   // 33: 시작 달 앞쪽 날짜가 빠지지 않음

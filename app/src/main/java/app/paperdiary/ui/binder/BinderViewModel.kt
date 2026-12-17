@@ -33,7 +33,7 @@ class BinderViewModel(private val g: AppGraph, val diaryId: String) : ViewModel(
     /** ④-6 다이어리 열기 = 마지막 본 속지, 없으면 이번 주 */
     fun startIndex(d: DiaryEntity, s: List<Leaf>): Int =
         s.indexOfFirst { it.key == d.lastPageKey }.takeIf { it >= 0 }
-            ?: todayTarget(PageKind.WEEKLY, LocalDate.now(), s).first ?: 0
+            ?: todayTarget(PageKind.WEEKLY, LocalDate.now(), s, g.binder.currentWeekStart).first ?: 0
 
     /** 넘김이 멈춘 속지를 '연다' → 처음이면 행·기본 위젯이 생겨요 (④-4) */
     fun settled(d: DiaryEntity, leaf: Leaf) {
@@ -46,7 +46,7 @@ class BinderViewModel(private val g: AppGraph, val diaryId: String) : ViewModel(
 
     /** ④-5 오늘 탭 */
     fun today(current: Leaf?, s: List<Leaf>): Int? {
-        val (i, msg) = todayTarget(current?.kind ?: PageKind.WEEKLY, LocalDate.now(), s)
+        val (i, msg) = todayTarget(current?.kind ?: PageKind.WEEKLY, LocalDate.now(), s, g.binder.currentWeekStart)
         note.value = msg
         return i
     }

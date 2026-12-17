@@ -32,7 +32,7 @@ class AppGraph(ctx: Context) {
 
     val media by lazy { MediaStore(app) }
     val repo by lazy { DiaryRepository(db) }
-    val binder by lazy { BinderRepo(db) { meta.weekStart.value } }
+    val binder by lazy { BinderRepo(db, meta.weekStart) }
     val calendar by lazy { CalendarSource(app) }
     val stickers by lazy { StickerRepo(db.dao(), media) }
     val templates by lazy { TemplateRepo(app, db.dao(), media) }
