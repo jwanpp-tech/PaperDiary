@@ -21,6 +21,7 @@ import app.paperdiary.core.db.SqlTarget
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun dao(): DiaryDao
+    abstract fun weekly(): WeeklyDao
 
     companion object {
         const val NAME = "diary.db"

@@ -6,6 +6,7 @@ import app.paperdiary.data.BinderRepo
 import app.paperdiary.data.DiaryRepository
 import app.paperdiary.data.MyColorStore
 import app.paperdiary.data.WeekStartStore
+import app.paperdiary.data.WeeklyRepo
 import app.paperdiary.ui.page.PenTools
 import app.paperdiary.data.backup.AutoBackupWorker
 import app.paperdiary.data.backup.BackupRepo
@@ -39,6 +40,7 @@ class AppGraph(ctx: Context) {
     val sweeper by lazy { MediaSweeper(db.dao(), media) { backup.prefs.restoreActive } }
     val myColors by lazy { MyColorStore { db } }
     val weekStart by lazy { WeekStartStore { db } }
+    val weekly by lazy { WeeklyRepo(db) }
 }
 
 class DiaryApp : Application() {

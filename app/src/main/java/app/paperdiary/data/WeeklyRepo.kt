@@ -1,0 +1,102 @@
+package app.paperdiary.data
+
+import app.paperdiary.core.db.ExpenseState
+import app.paperdiary.core.db.WishState
+import app.paperdiary.core.weekly.ExpenseSummary
+import app.paperdiary.core.weekly.WeeklyRules
+import app.paperdiary.data.db.AppDatabase
+import app.paperdiary.data.db.ChecklistItemEntity
+import app.paperdiary.data.db.ExpenseEntity
+import app.paperdiary.data.db.HabitCheckEntity
+import app.paperdiary.data.db.HabitEntity
+import app.paperdiary.data.db.MoodEntity
+import app.paperdiary.data.db.WishItemEntity
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.withLock
+import java.time.LocalDate
+
+/**
+ * v10 위클리 블록 읽기·쓰기 (DESIGN.md §3 · §6-2~6-4).
+ * - 날짜는 LocalDate로 받고 DB에는 epochDay로 넣어요
+ * - 위시·체크리스트의 week = 그 주 첫날 (week_start 기준, 부르는 쪽이 맞춰서 넘겨요)
+ * - 쓰기는 모두 Locks.edit 안에서. changeSeq는 트리거가 올려요
+ */
+class WeeklyRepo(private val db: AppDatabase) {
+    private val dao = db.weekly()
+    private suspend fun <T> write(block: suspend () -> T): T = Locks.edit.withLock { block() }
+
+    // ── 위시리스트 ──
+    fun wishes(week: LocalDate): Flow<List<WishItemEntity>> = dao.wishes(week.toEpochDay())
+
+    suspend fun addWish(week: LocalDate, text: String? = null): WishItemEntity = write {
+        val w = week.toEpochDay()
+        WishItemEntity(uuid(), w, text, sort = dao.nextWishSort(w)).also { dao.upsertWish(it) }
+    }
+    suspend fun updateWish(item: WishItemEntity) = write { dao.upsertWish(item) }
+    suspend fun setWishState(item: WishItemEntity, state: WishState) = write { dao.upsertWish(item.copy(state = state)) }
+    suspend fun deleteWish(id: String) = write { dao.deleteWish(id) }
+
+    // ── 체크리스트 ──
+    fun checklist(week: LocalDate): Flow<List<ChecklistItemEntity>> = dao.checklist(week.toEpochDay())
+
+    suspend fun addChecklist(week: LocalDate, text: String? = null): ChecklistItemEntity = write {
+        val w = week.toEpochDay()
+        ChecklistItemEntity(uuid(), w, text, sort = dao.nextChecklistSort(w)).also { dao.upsertChecklist(it) }
+    }
+    suspend fun updateChecklist(item: ChecklistItemEntity) = write { dao.upsertChecklist(item) }
+    suspend fun setChecklistDone(item: ChecklistItemEntity, done: Boolean) = write { dao.upsertChecklist(item.copy(done = done)) }
+    suspend fun deleteChecklist(id: String) = write { dao.deleteChecklist(id) }
+
+    // ── 해빗: 지우지 않고 숨겨요 → 지난 주 체크 기록이 그대로 남아요 ──
+    fun activeHabits(): Flow<List<HabitEntity>> = dao.activeHabits()
+    fun allHabits(): Flow<List<HabitEntity>> = dao.allHabits()
+
+    /** 보이는 해빗이 이미 5개면 null (§6-2 최대 5줄) */
+    suspend fun addHabit(name: String): HabitEntity? = write {
+        if (dao.activeHabitCount() >= WeeklyRules.MAX_HABITS) return@write null
+        HabitEntity(uuid(), name.trim(), sort = dao.nextHabitSort()).also { dao.upsertHabit(it) }
+    }
+    suspend fun renameHabit(id: String, name: String) = write { dao.renameHabit(id, name.trim()) }
+    suspend fun archiveHabit(id: String) = write { dao.setHabitArchived(id, true) }
+
+    /** 숨긴 해빗 다시 보이기. 보이는 해빗이 이미 5개면 false */
+    suspend fun unarchiveHabit(id: String): Boolean = write {
+        if (dao.activeHabitCount() >= WeeklyRules.MAX_HABITS) return@write false
+        dao.setHabitArchived(id, false); true
+    }
+
+    fun habitChecks(from: LocalDate, to: LocalDate): Flow<List<HabitCheckEntity>> = dao.habitChecks(from.toEpochDay(), to.toEpochDay())
+    suspend fun setHabitDone(date: LocalDate, habitId: String, done: Boolean) =
+        write { dao.upsertHabitCheck(HabitCheckEntity(date.toEpochDay(), habitId, done)) }
+
+    // ── 무드 (1~5는 화면이 막고, 여기서도 한 번 더 확인해요) ──
+    fun moods(from: LocalDate, to: LocalDate): Flow<List<MoodEntity>> = dao.moods(from.toEpochDay(), to.toEpochDay())
+
+    suspend fun setMood(date: LocalDate, level: Int, note: String? = null) {
+        require(WeeklyRules.isValidMood(level)) { "mood.level은 1~5예요: $level" }
+        write { dao.upsertMood(MoodEntity(date.toEpochDay(), level, note)) }
+    }
+    suspend fun clearMood(date: LocalDate) = write { dao.deleteMood(date.toEpochDay()) }
+
+    // ── 지출 (§6-3) ──
+    fun expenses(from: LocalDate, to: LocalDate): Flow<List<ExpenseEntity>> = dao.expenses(from.toEpochDay(), to.toEpochDay())
+
+    /** "주간 합계" 줄: NEEDS_CHECK 빼고 더해요 */
+    fun summary(from: LocalDate, to: LocalDate): Flow<ExpenseSummary> =
+        expenses(from, to).map { rows -> ExpenseSummary.of(rows.map { it.amount to it.state }) }
+
+    /** 인식 결과·직접 입력 저장. (date, inkGroupId)가 같으면 덮어써요 */
+    suspend fun putExpense(date: LocalDate, inkGroupId: String, amount: Long?, state: ExpenseState, memo: String? = null) =
+        write { dao.upsertExpense(ExpenseEntity(date.toEpochDay(), inkGroupId, amount, memo, state)) }
+
+    /** 사용자가 금액을 확인했어요 → CONFIRMED */
+    suspend fun confirmExpense(inkGroupId: String, amount: Long) = write {
+        dao.expenseOf(inkGroupId)?.let { dao.upsertExpense(it.copy(amount = amount, state = ExpenseState.CONFIRMED)) }
+    }
+
+    /** §6-3 줄의 획이 모두 없어지면 지출 줄도 지워요 (지우기·되돌리기 뒤에 불러요) */
+    suspend fun dropExpenseIfNoStrokes(inkGroupId: String) = write {
+        if (dao.strokeCountOf(inkGroupId) == 0) dao.deleteExpense(inkGroupId)
+    }
+}
