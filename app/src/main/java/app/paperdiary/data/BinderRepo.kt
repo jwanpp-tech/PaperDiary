@@ -18,18 +18,23 @@ import app.paperdiary.data.db.FreeKind
 import app.paperdiary.data.db.PageEntity
 import app.paperdiary.data.db.WidgetEntity
 import app.paperdiary.data.db.WidgetType
+import app.paperdiary.data.db.calendarStart
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.sync.withLock
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
 
-/** 고른 템플릿 (기본 또는 내 것) — 넣을 때 전부 복사해요 (⑭-0) */
-data class TemplateChoice(val ref: String, val name: String, val background: PaperBg, val art: String?, val layout: Layout)
+/** 고른 템플릿 (기본 또는 내 것) — 넣을 때 전부 복사해요 (⑭-0). second가 있으면 오른쪽 쪽도 바로 뒤에 넣어요 */
+data class TemplateChoice(
+    val ref: String, val name: String, val background: PaperBg, val art: String?, val layout: Layout,
+    val second: Layout? = null,
+)
 
-/** ④ 책장·바인더 + ⑭ 자유 속지 */
-class BinderRepo(private val db: AppDatabase) {
+/** ④ 책장·바인더 + ⑭ 자유 속지. weekStart = DESIGN.md §6-4 주 시작 요일 */
+class BinderRepo(private val db: AppDatabase, private val weekStart: () -> DayOfWeek = { DayOfWeek.MONDAY }) {
     private val dao = db.dao()
 
     fun diaries() = dao.diaries()
@@ -113,16 +118,32 @@ class BinderRepo(private val db: AppDatabase) {
                 )
             )
             copyLayout(id, tpl.layout)
+            tpl.second?.let { right ->                                 // 두 쪽 템플릿: 같은 묶음에서 바로 뒤
+                val key2 = "F" + uuid(); val id2 = "${d.id}:$key2"
+                val next = dao.nextFreeSort(d.id, at.anchorKey, at.sortKey)
+                dao.insertPage(
+                    PageEntity(
+                        id2, date = null, background = tpl.background, art = tpl.art, title = "${tpl.name} (오른쪽)",
+                        diaryId = d.id, kind = PageKind.FREE, key = key2, anchorKey = at.anchorKey,
+                        sortKey = Ordering.between(at.sortKey, next), widgetsSeeded = true,
+                    )
+                )
+                copyLayout(id2, right)
+            }
             if (tpl.ref.startsWith("m:")) dao.touchTemplate(tpl.ref.drop(2), now())
             dao.setLastPage(d.id, key)
             Leaf(PageKind.FREE, key, tpl.name, at.anchorKey, at.sortKey)
         }
     }
 
+    /** 날짜 없는 속지라 일정·위클리 블록 위젯은 이번 주(달·날)를 payload에 적어 둬요 */
     private suspend fun copyLayout(pageId: String, layout: Layout) {
         var z = 0
+        val today = LocalDate.now()
         dao.upsertWidgets(layout.widgets.map {
-            WidgetEntity(uuid(), pageId, WidgetType.valueOf(it.type), it.col, it.row, it.spanW, it.spanH, angle = it.angle, z = ++z, payload = it.payload)
+            val type = WidgetType.valueOf(it.type)
+            val payload = if (type.needsAnchor && it.payload.isBlank()) type.calendarStart(today, weekStart()).toString() else it.payload
+            WidgetEntity(uuid(), pageId, type, it.col, it.row, it.spanW, it.spanH, angle = it.angle, z = ++z, payload = payload)
         })
         dao.upsertItems(layout.items.map {
             FreeItemEntity(uuid(), pageId, FreeKind.valueOf(it.kind), it.text, it.sticker, it.x, it.y, it.w, it.h, ++z, it.angle, it.flip)

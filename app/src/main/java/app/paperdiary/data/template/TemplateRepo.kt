@@ -29,7 +29,7 @@ import kotlinx.coroutines.withContext
 /** ⑭ 속지 템플릿 */
 class TemplateRepo(private val ctx: Context, private val dao: DiaryDao, private val media: MediaStore) {
 
-    val builtins: List<TemplateChoice> = BuiltinTemplates.all.map { TemplateChoice(it.ref, it.name, it.background, it.art, it.layout) }
+    val builtins: List<TemplateChoice> = BuiltinTemplates.all.map { TemplateChoice(it.ref, it.name, it.background, it.art, it.layout, it.second) }
 
     fun mine(): Flow<List<TemplateChoice>> = dao.myTemplates().map { rows ->
         rows.map { TemplateChoice("m:${it.id}", it.name, it.background, it.art, Layout.parse(it.layoutJson)) }

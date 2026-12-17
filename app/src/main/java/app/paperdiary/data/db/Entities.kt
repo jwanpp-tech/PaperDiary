@@ -63,9 +63,14 @@ data class PageEntity(
 
 enum class WidgetType {
     WEEK_LEFT, WEEK_RIGHT, TODO, HABIT, POMODORO, MINI_CAL, MEMO, PHOTO, POLAROID,
-    MONTH_CAL, DAY_TIMELINE;                                    // ④-4 먼슬리·데일리 기본 일정 위젯
+    MONTH_CAL, DAY_TIMELINE,                                    // ④-4 먼슬리·데일리 기본 일정 위젯
+    // v10 위클리 올인원 블록 (DESIGN.md §3). 내용은 위젯 payload가 아니라 v10 표에 날짜로 저장돼요
+    WEEK_ROWS_L, WEEK_ROWS_R, CHECKLIST, WISHLIST, HABIT_WEEK, MOOD_WEEK, RETRO;
 
     val isCalendar get() = this in setOf(WEEK_LEFT, WEEK_RIGHT, MONTH_CAL, DAY_TIMELINE)
+    val isWeekly get() = this in setOf(WEEK_ROWS_L, WEEK_ROWS_R, CHECKLIST, WISHLIST, HABIT_WEEK, MOOD_WEEK, RETRO)
+    /** 날짜 없는 페이지에서는 payload에 기준 날짜(ISO)를 들고 있어요 */
+    val needsAnchor get() = isCalendar || isWeekly
     val isPhoto get() = this == PHOTO || this == POLAROID
 
     /** 고를 수 있는 크기 (칸 수) */
@@ -80,20 +85,25 @@ enum class WidgetType {
         MEMO -> listOf(2 to 2, 4 to 2, 4 to 4)
         PHOTO -> listOf(1 to 1, 2 to 1, 2 to 2, 4 to 2, 4 to 3)
         POLAROID -> listOf(1 to 1, 2 to 2)
+        WEEK_ROWS_L, WEEK_ROWS_R -> listOf(4 to 4, 4 to 5)
+        CHECKLIST, WISHLIST -> listOf(2 to 2, 2 to 3, 4 to 2)
+        HABIT_WEEK -> listOf(4 to 1, 4 to 2)                      // §3-1 M = 전체 폭
+        MOOD_WEEK -> listOf(2 to 1)                               // S = 폭 1/2
+        RETRO -> listOf(2 to 1, 2 to 2)
     }
 }
 
-/** 일정 위젯이 보여 주는 단위의 첫날로 맞춰요 (월간 → 1일, 주간 → 주 시작 요일, 하루 → 그날) */
-fun WidgetType.calendarStart(d: LocalDate, weekStart: DayOfWeek): LocalDate = when (this) {
-    WidgetType.MONTH_CAL -> d.withDayOfMonth(1)
-    WidgetType.WEEK_LEFT, WidgetType.WEEK_RIGHT -> weekStartOf(d, weekStart)
+/** 일정 위젯이 보여 주는 단위의 첫날로 맞춰요 (월간 → 1일, 주간·위클리 블록 → 주 시작 요일, 하루 → 그날) */
+fun WidgetType.calendarStart(d: LocalDate, weekStart: DayOfWeek): LocalDate = when {
+    this == WidgetType.MONTH_CAL -> d.withDayOfMonth(1)
+    this == WidgetType.WEEK_LEFT || this == WidgetType.WEEK_RIGHT || isWeekly -> weekStartOf(d, weekStart)
     else -> d
 }
 
 /** 일정 위젯의 단위만큼 앞뒤로 (월간 한 달 · 주간 한 주 · 하루 하루) */
-fun WidgetType.calendarStep(d: LocalDate, n: Long): LocalDate = when (this) {
-    WidgetType.MONTH_CAL -> d.plusMonths(n)
-    WidgetType.WEEK_LEFT, WidgetType.WEEK_RIGHT -> d.plusWeeks(n)
+fun WidgetType.calendarStep(d: LocalDate, n: Long): LocalDate = when {
+    this == WidgetType.MONTH_CAL -> d.plusMonths(n)
+    this == WidgetType.WEEK_LEFT || this == WidgetType.WEEK_RIGHT || isWeekly -> d.plusWeeks(n)
     else -> d.plusDays(n)
 }
 
@@ -104,7 +114,7 @@ fun WidgetType.calendarRange(start: LocalDate): Pair<LocalDate, LocalDate> = sta
  * 일정 위젯이 그릴 날짜. 날짜 속지면 속지 날짜, 날짜 없는 페이지(자유 속지)면 위젯이 payload에 들고 있는 날짜(ISO)예요.
  */
 fun WidgetEntity.calendarDate(pageDate: LocalDate?): LocalDate? =
-    pageDate ?: if (type.isCalendar) runCatching { LocalDate.parse(payload) }.getOrNull() else null
+    pageDate ?: if (type.needsAnchor) runCatching { LocalDate.parse(payload) }.getOrNull() else null
 
 /** ②③⑤⑫ 칸에 붙는 위젯 */
 @Entity(indices = [Index("pageId")])

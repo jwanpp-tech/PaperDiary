@@ -12,9 +12,24 @@ import app.paperdiary.data.db.HabitEntity
 import app.paperdiary.data.db.MoodEntity
 import app.paperdiary.data.db.WishItemEntity
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.withLock
 import java.time.LocalDate
+
+/** 위클리 올인원 블록이 그릴 한 주 치. done = (epochDay, habitId) 체크된 칸 · moods = epochDay → 1~5 */
+data class WeekData(
+    val start: LocalDate,
+    val checklist: List<ChecklistItemEntity>,
+    val wishes: List<WishItemEntity>,
+    val habits: List<HabitEntity>,
+    val done: Set<Pair<Long, String>>,
+    val moods: Map<Long, Int>,
+    val expenses: List<ExpenseEntity>,
+) {
+    val summary: ExpenseSummary get() = ExpenseSummary.of(expenses.map { it.amount to it.state })
+    fun expensesOn(d: LocalDate) = expenses.filter { it.date == d.toEpochDay() }
+}
 
 /**
  * v10 위클리 블록 읽기·쓰기 (DESIGN.md §3 · §6-2~6-4).
@@ -25,6 +40,41 @@ import java.time.LocalDate
 class WeeklyRepo(private val db: AppDatabase) {
     private val dao = db.weekly()
     private suspend fun <T> write(block: suspend () -> T): T = Locks.edit.withLock { block() }
+
+    /** 위클리 올인원 한 주 치 (start = 그 주 첫날). 표 6개 중 하나라도 바뀌면 새로 와요 */
+    @Suppress("UNCHECKED_CAST")
+    fun week(start: LocalDate): Flow<WeekData> {
+        val from = start; val to = start.plusDays(7)
+        return combine(
+            listOf(checklist(start), wishes(start), activeHabits(), habitChecks(from, to), moods(from, to), expenses(from, to)),
+        ) { a ->
+            WeekData(
+                start, a[0] as List<ChecklistItemEntity>, a[1] as List<WishItemEntity>, a[2] as List<HabitEntity>,
+                (a[3] as List<HabitCheckEntity>).filter { it.done }.mapTo(HashSet()) { it.date to it.habitId },
+                (a[4] as List<MoodEntity>).associate { it.date to it.level },
+                a[5] as List<ExpenseEntity>,
+            )
+        }
+    }
+
+    /** 체크리스트 줄 톡: 그 줄(sort = row)이 없으면 체크된 줄을 새로 만들고, 있으면 체크를 뒤집어요 */
+    suspend fun toggleChecklistRow(week: LocalDate, row: Int) = write {
+        val w = week.toEpochDay()
+        val cur = dao.checklistRow(w, row)
+        dao.upsertChecklist(cur?.copy(done = !cur.done) ?: ChecklistItemEntity(uuid(), w, sort = row, done = true))
+    }
+
+    /** 위시리스트 줄 톡: 없음 → △ 고민 중 → ○ 산 것 → ✕ 안 산 것 → 없음 */
+    suspend fun cycleWishRow(week: LocalDate, row: Int) = write {
+        val w = week.toEpochDay()
+        val cur = dao.wishRow(w, row)
+        when (cur?.state) {
+            null -> dao.upsertWish(WishItemEntity(uuid(), w, sort = row, state = WishState.THINKING))
+            WishState.THINKING -> dao.upsertWish(cur.copy(state = WishState.BOUGHT))
+            WishState.BOUGHT -> dao.upsertWish(cur.copy(state = WishState.SKIPPED))
+            WishState.SKIPPED -> dao.deleteWish(cur.id)
+        }
+    }
 
     // ── 위시리스트 ──
     fun wishes(week: LocalDate): Flow<List<WishItemEntity>> = dao.wishes(week.toEpochDay())

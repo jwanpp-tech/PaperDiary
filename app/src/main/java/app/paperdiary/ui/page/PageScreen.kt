@@ -92,6 +92,10 @@ fun PageScreen(pageId: String, leaf: Leaf, active: Boolean, onTurn: (Int) -> Uni
     val itemPreview by vm.itemPreview.collectAsState()
     val events by vm.events.collectAsState()
     val weekStart by vm.weekStart.collectAsState()
+    val weeks by vm.weeks.collectAsState()
+    val retroStyle by vm.retroStyle.collectAsState()
+    var moodPick by remember { mutableStateOf<TapResult.PickMood?>(null) }
+    var habitsOpen by remember { mutableStateOf(false) }
     val pomodoro by vm.pomodoroEnd.collectAsState()
     val clip by StrokeClipboard.clip.collectAsState()
 
@@ -151,7 +155,7 @@ fun PageScreen(pageId: String, leaf: Leaf, active: Boolean, onTurn: (Int) -> Uni
                     .size(with(density) { (b.width * ppm).toDp() }, with(density) { (b.height * ppm).toDp() })
                     .graphicsLayer { rotationZ = w.angle }
             ) {
-                drawWidget(w, ppm, WidgetLook(pageDate, events, calendarAllowed, photo, pomodoro[w.id], now, weekStart))
+                drawWidget(w, ppm, WidgetLook(pageDate, events, calendarAllowed, photo, pomodoro[w.id], now, weekStart, weeks, retroStyle))
                 if (selection == Sel.Widget(w.id)) drawRect(PaperColors.Accent, style = Stroke(2f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f))))
             }
         }
@@ -229,6 +233,8 @@ fun PageScreen(pageId: String, leaf: Leaf, active: Boolean, onTurn: (Int) -> Uni
                     when (val r = vm.tap(p, calendarAllowed)) {
                         is TapResult.PickPhoto -> launchPhoto(r.widgetId)
                         TapResult.NeedCalendar -> askCalendar.launch(Manifest.permission.READ_CALENDAR)
+                        is TapResult.PickMood -> moodPick = r
+                        TapResult.EditHabits -> habitsOpen = true
                         TapResult.None -> Unit
                     }
                 }
@@ -303,6 +309,13 @@ fun PageScreen(pageId: String, leaf: Leaf, active: Boolean, onTurn: (Int) -> Uni
 
     if (drawerOpen) StickerDrawer(onPick = { ref -> drawerOpen = false; vm.placeSticker(ref, Pt(Paper.WIDTH_MM / 2, Paper.HEIGHT_MM / 2)) }, onDismiss = { drawerOpen = false })
     cropOf?.let { id -> widgets.firstOrNull { it.id == id }?.let { w -> PhotoCropDialog(w, onDone = { x, y, z -> vm.setCrop(id, x, y, z); cropOf = null }, onDismiss = { cropOf = null }) } }
+    moodPick?.let { m ->
+        MoodPicker(m.date, m.current,
+            onPick = { lv -> vm.setMood(m.date, lv); moodPick = null },
+            onClear = { vm.clearMood(m.date); moodPick = null },
+            onDismiss = { moodPick = null })
+    }
+    if (habitsOpen) HabitsDialog(vm, onDismiss = { habitsOpen = false })
     textAt?.let { at ->
         var t by remember { mutableStateOf("") }
         AlertDialog({ textAt = null }, title = { Text("글상자") }, text = { OutlinedTextField(t, { t = it }) },
@@ -391,7 +404,12 @@ private fun TargetMenu(
             val w: WidgetEntity = t.w
             MenuItem("옮기기 (손 도구)", close) { vm.tool.value = Tool.SELECT; vm.selection.value = Sel.Widget(w.id) }
             if (w.type.sizes.size > 1) MenuItem("크기 바꾸기", close) { vm.cycleSize(w.id) }
-            if (w.type.isCalendar && vm.page.value?.date == null) {          // 날짜 없는 페이지의 일정 위젯: 날짜 옮기기
+            if (w.type == app.paperdiary.data.db.WidgetType.RETRO) {          // §6-2 회고 모양 (모든 회고 칸에 같이 적용)
+                app.paperdiary.core.weekly.RetroStyle.entries.forEach { s ->
+                    MenuItem("회고 모양: ${s.label}" + if (vm.retroStyle.value == s) " ✓" else "", close) { vm.setRetroStyle(s) }
+                }
+            }
+            if (w.type.needsAnchor && vm.page.value?.date == null) {         // 날짜 없는 페이지의 일정·위클리 위젯: 날짜 옮기기
                 val (prev, next) = when (w.type) {
                     app.paperdiary.data.db.WidgetType.MONTH_CAL -> "지난달로" to "다음 달로"
                     app.paperdiary.data.db.WidgetType.DAY_TIMELINE -> "전날로" to "다음 날로"

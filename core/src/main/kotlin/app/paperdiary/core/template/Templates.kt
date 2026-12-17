@@ -27,8 +27,27 @@ data class ItemSlot(
     val text: String? = null, val sticker: String? = null, val angle: Float = 0f, val flip: Boolean = false,
 )
 
-data class BuiltinTemplate(val id: String, val name: String, val group: String, val background: PaperBg, val art: String?, val layout: Layout) {
+/** second가 있으면 두 쪽짜리예요: 고르면 왼쪽(layout)·오른쪽(second) 두 장이 나란히 들어가요 */
+data class BuiltinTemplate(
+    val id: String, val name: String, val group: String, val background: PaperBg, val art: String?, val layout: Layout,
+    val second: Layout? = null,
+) {
     val ref get() = "b:$id"
+}
+
+/** DESIGN.md §3 한눈에 보는 위클리 (좌 3일 · 우 4일). 칸은 4 × 6 위젯 칸 기준 */
+object WeeklyAllInOne {
+    val LEFT = Layout(widgets = listOf(
+        WidgetSlot("WEEK_ROWS_L", 0, 0, 4, 4),
+        WidgetSlot("CHECKLIST", 0, 4, 2, 2),
+        WidgetSlot("WISHLIST", 2, 4, 2, 2),
+    ))
+    val RIGHT = Layout(widgets = listOf(
+        WidgetSlot("WEEK_ROWS_R", 0, 0, 4, 4),
+        WidgetSlot("HABIT_WEEK", 0, 4, 4, 1),        // M = 전체 폭
+        WidgetSlot("MOOD_WEEK", 0, 5, 2, 1),         // S = 폭 1/2
+        WidgetSlot("RETRO", 2, 5, 2, 1),             // S, 맨 밑 한 줄은 주간 지출 합계
+    ))
 }
 
 /** ⑭-1 기본 템플릿 8종. 이름은 지우지 않고 더하기만 해요 (이미 넣은 속지가 이 이름을 가리켜요). */
@@ -51,6 +70,10 @@ object BuiltinTemplates {
         BuiltinTemplate(
             "photo_diary", "사진 일기", "꾸밈", PaperBg.LINED, null,
             Layout(widgets = listOf(WidgetSlot("POLAROID", 0, 0, 2, 2, angle = -4f), WidgetSlot("POLAROID", 2, 0, 2, 2, angle = 5f))),
+        ),
+        BuiltinTemplate(
+            "weekly_all", "위클리 올인원", "위클리", PaperBg.PLAIN, null,
+            WeeklyAllInOne.LEFT, second = WeeklyAllInOne.RIGHT,
         ),
     )
     fun byId(id: String) = all.firstOrNull { it.id == id }

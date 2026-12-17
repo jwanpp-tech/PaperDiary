@@ -55,6 +55,10 @@ interface DiaryDao {
     @Query("SELECT * FROM PageEntity WHERE trashedAt IS NOT NULL AND trashedAt < :before")
     suspend fun trashExpired(before: Long): List<PageEntity>
 
+    /** 같은 묶음에서 after 바로 뒤 자유 속지의 sortKey (없으면 null) */
+    @Query("SELECT MIN(sortKey) FROM PageEntity WHERE diaryId = :d AND kind = 'FREE' AND trashedAt IS NULL AND anchorKey = :anchor AND sortKey > :after")
+    suspend fun nextFreeSort(d: String, anchor: String, after: Double): Double?
+
     @Query("UPDATE PageEntity SET anchorKey = :anchor, sortKey = :sort WHERE id = :id")
     suspend fun movePage(id: String, anchor: String, sort: Double)
 

@@ -41,6 +41,8 @@ object Schema {
     const val META_SEQ = "changeSeq"
     /** DESIGN.md §6-4 주 시작 요일. MetaEntity 값 1~7 (ISO 요일, 1=월). 행이 없으면 월요일 */
     const val META_WEEK_START = "week_start"
+    /** DESIGN.md §6-2 주간 회고 모양. 0 자유형 / 1 KPT. 행이 없으면 자유형 */
+    const val META_RETRO_STYLE = "retro_style"
 
     /** v10 새 표 (DESIGN.md §6-4). 날짜는 모두 epochDay(INTEGER) */
     val V10_TABLES = listOf("wish_item", "checklist_item", "habit", "habit_check", "mood", "expense")

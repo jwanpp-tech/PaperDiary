@@ -1,0 +1,230 @@
+package app.paperdiary.ui.widgets
+
+import android.graphics.Paint
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Fill
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import app.paperdiary.core.binder.weekStartOf
+import app.paperdiary.core.db.ExpenseState
+import app.paperdiary.core.db.WishState
+import app.paperdiary.core.weekly.RetroStyle
+import app.paperdiary.core.weekly.WeeklyLayout
+import app.paperdiary.core.weekly.WeeklyRules
+import app.paperdiary.data.WeekData
+import app.paperdiary.data.db.WidgetEntity
+import app.paperdiary.data.db.WidgetType
+import app.paperdiary.data.db.calendarDate
+import app.paperdiary.ui.theme.PaperColors
+import app.paperdiary.ui.theme.PaperTypeface
+import java.time.DayOfWeek
+import java.time.LocalDate
+
+/**
+ * v10 위클리 올인원 블록 (DESIGN.md §3 · §3-1~3-4 · §6-2 · §6-3).
+ * 내용(체크·해빗·무드·지출)은 v10 표에서 오고, 손글씨는 다른 위젯처럼 위젯 획(ownerId)으로 위에 얹혀요.
+ * 그리기와 톡 판정은 WeeklyGeom 값을 같이 써요.
+ */
+object WeeklyGeom {
+    const val HEAD_MM = 5f                     // 블록 제목·칸 이름 줄
+    const val ROW_MM = 8f                      // 체크리스트·위시 한 줄
+    const val MARK_MM = 7f                     // 줄 왼쪽 표시 칸 (체크·○✕△)
+    const val SUM_MM = 9f                      // 회고 밑 주간 합계 두 줄 (§3-5 TBD-2: 높이는 실기기에서 조정)
+
+    fun listRows(w: WidgetEntity) = ((w.box().height - HEAD_MM) / ROW_MM).toInt().coerceAtLeast(1)
+
+    fun days(type: WidgetType): IntRange = if (type == WidgetType.WEEK_ROWS_L) WeeklyLayout.LEFT_DAYS else WeeklyLayout.RIGHT_DAYS
+
+    data class HabitGrid(val nameW: Float, val cell: Float, val rowH: Float)
+    fun habitGrid(w: WidgetEntity): HabitGrid {
+        val b = w.box(); val nameW = b.width * 0.3f
+        return HabitGrid(nameW, (b.width - nameW - 1f) / 7f, (b.height - HEAD_MM) / WeeklyRules.MAX_HABITS)
+    }
+
+    fun moodCell(w: WidgetEntity) = w.box().width / 7f
+
+    /** 이 블록이 보여 주는 주의 첫날 */
+    fun weekOf(w: WidgetEntity, pageDate: LocalDate?, start: DayOfWeek): LocalDate? =
+        w.calendarDate(pageDate)?.let { weekStartOf(it, start) }
+}
+
+private val LINE = PaperColors.Line
+private val SOFT = PaperColors.Muted
+private val DOW_KO = listOf("월", "화", "수", "목", "금", "토", "일")
+private fun dow(d: LocalDate) = DOW_KO[d.dayOfWeek.value - 1]
+private fun won(n: Long) = "%,d".format(n)
+
+internal fun DrawScope.drawWeekly(w: WidgetEntity, ppm: Float, look: WidgetLook) {
+    val bw = w.box().width; val bh = w.box().height
+    val start = WeeklyGeom.weekOf(w, look.pageDate, look.weekStart)
+    val data = start?.let(look.weeks::get)
+    frame(bw, bh, ppm)
+    when (w.type) {
+        WidgetType.WEEK_ROWS_L, WidgetType.WEEK_ROWS_R -> weekRows(w, bw, bh, ppm, start, data)
+        WidgetType.CHECKLIST -> checklist(w, bw, ppm, data)
+        WidgetType.WISHLIST -> wishlist(w, bw, ppm, data)
+        WidgetType.HABIT_WEEK -> habits(w, bw, ppm, start, data)
+        WidgetType.MOOD_WEEK -> moods(w, bw, bh, ppm, start, data)
+        WidgetType.RETRO -> retro(bw, bh, ppm, look.retroStyle, data)
+        else -> Unit
+    }
+}
+
+private fun textWidthMm(s: String, sizeMm: Float): Float =
+    Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = sizeMm * 10f; PaperTypeface.applyTo(this, 400) }.measureText(s) / 10f
+
+private fun DrawScope.hLine(y: Float, x0: Float, x1: Float, ppm: Float, w: Float = 0.2f) =
+    drawLine(LINE, Offset(x0 * ppm, y * ppm), Offset(x1 * ppm, y * ppm), w * ppm)
+private fun DrawScope.vLine(x: Float, y0: Float, y1: Float, ppm: Float) =
+    drawLine(LINE, Offset(x * ppm, y0 * ppm), Offset(x * ppm, y1 * ppm), 0.2f * ppm)
+
+/** 오른쪽 끝을 xMm에 맞춘 글씨 */
+private fun DrawScope.textRight(s: String, xMm: Float, yMm: Float, ppm: Float, sizeMm: Float, color: Color) = drawIntoCanvas { c ->
+    val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color.toArgb(); textSize = sizeMm * ppm; PaperTypeface.applyTo(this, 400) }
+    c.nativeCanvas.drawText(s, xMm * ppm - p.measureText(s), yMm * ppm, p)
+}
+
+/** §3 날짜 줄: 날짜 | 일정·할 일 | 자유 필기 | 식단 | 지출. 칸 폭은 §3-2 정규화 값 */
+private fun DrawScope.weekRows(w: WidgetEntity, bw: Float, bh: Float, ppm: Float, start: LocalDate?, data: WeekData?) {
+    val head = WeeklyGeom.HEAD_MM
+    val x = WeeklyLayout.edges(bw)
+    WeeklyLayout.LABELS.forEachIndexed { i, label -> text(label, x[i] + 1f, head - 1.4f, ppm, 2.4f, SOFT, maxWidthMm = x[i + 1] - x[i] - 1.5f) }
+    hLine(head, 0f, bw, ppm, 0.3f)
+    for (i in 1 until x.lastIndex) vLine(x[i], 0f, bh, ppm)
+    val days = WeeklyGeom.days(w.type)
+    val rowH = (bh - head) / days.count()
+    days.forEachIndexed { r, k ->
+        val top = head + r * rowH
+        if (r > 0) hLine(top, 0f, bw, ppm)
+        val d = start?.plusDays(k.toLong()) ?: return@forEachIndexed
+        val red = d.dayOfWeek == DayOfWeek.SUNDAY
+        text("${d.dayOfMonth}", x[0] + 1f, top + 5f, ppm, 3.6f, if (red) PaperColors.Sunday else PaperColors.Ink, bold = true)
+        text(dow(d), x[0] + 1f, top + 9f, ppm, 2.6f, if (red) PaperColors.Sunday else SOFT)
+        data?.let { spendCell(it, d, x[WeeklyLayout.SPEND], x[WeeklyLayout.SPEND + 1], top, ppm) }
+    }
+}
+
+/**
+ * §6-3 · §3-4 지출 칸: 오른쪽 회색 작은 숫자 (확인 필요는 합에서 빼요).
+ * 미확정(RECOGNIZED)이 있으면 주황 점, 확인 필요(NEEDS_CHECK)가 있으면 빨간 "확인 필요".
+ */
+private fun DrawScope.spendCell(data: WeekData, d: LocalDate, x0: Float, x1: Float, top: Float, ppm: Float) {
+    val rows = data.expensesOn(d)
+    if (rows.isEmpty()) return
+    val counted = rows.filter { it.state != ExpenseState.NEEDS_CHECK }
+    if (counted.isNotEmpty()) {
+        textRight(won(counted.sumOf { it.amount ?: 0L }), x1 - 1f, top + 4f, ppm, 2.4f, SOFT)
+        if (counted.any { it.state == ExpenseState.RECOGNIZED }) drawCircle(PaperColors.Pending, 0.6f * ppm, Offset((x0 + 1.4f) * ppm, (top + 3.2f) * ppm))
+    }
+    if (rows.any { it.state == ExpenseState.NEEDS_CHECK }) textRight("확인 필요", x1 - 1f, top + 7.2f, ppm, 2.2f, PaperColors.Sunday)
+}
+
+private fun DrawScope.blockTitle(title: String, ppm: Float, bw: Float, note: String? = null) {
+    text(title, 1.5f, WeeklyGeom.HEAD_MM - 1.2f, ppm, 2.8f, PaperColors.Ink, bold = true)
+    note?.let { textRight(it, bw - 1.5f, WeeklyGeom.HEAD_MM - 1.2f, ppm, 2.2f, SOFT) }
+    hLine(WeeklyGeom.HEAD_MM, 0f, bw, ppm, 0.3f)
+}
+
+/** §3 체크리스트: 줄마다 왼쪽 네모 (톡 = 체크), 글씨는 펜으로 */
+private fun DrawScope.checklist(w: WidgetEntity, bw: Float, ppm: Float, data: WeekData?) {
+    blockTitle("체크리스트", ppm, bw)
+    val done = data?.checklist?.filter { it.done }?.mapTo(HashSet()) { it.sort }.orEmpty()
+    repeat(WeeklyGeom.listRows(w)) { r ->
+        val y = WeeklyGeom.HEAD_MM + r * WeeklyGeom.ROW_MM
+        drawRect(SOFT, Offset(2f * ppm, (y + 2f) * ppm), androidx.compose.ui.geometry.Size(4f * ppm, 4f * ppm), style = Stroke(0.3f * ppm))
+        if (r in done) drawLine(PaperColors.Accent, Offset(2.5f * ppm, (y + 4f) * ppm), Offset(5.5f * ppm, (y + 2.3f) * ppm), 0.6f * ppm)
+        hLine(y + WeeklyGeom.ROW_MM, WeeklyGeom.MARK_MM, bw - 1f, ppm)
+    }
+}
+
+/** §3 위시리스트: ○ 산 것 / ✕ 안 산 것 / △ 고민 중 (톡할 때마다 △ → ○ → ✕ → 없음) */
+private fun DrawScope.wishlist(w: WidgetEntity, bw: Float, ppm: Float, data: WeekData?) {
+    blockTitle("위시리스트", ppm, bw, note = "○ 산 것 ✕ 안 산 것 △ 고민")
+    val byRow = data?.wishes?.associateBy { it.sort }.orEmpty()
+    repeat(WeeklyGeom.listRows(w)) { r ->
+        val y = WeeklyGeom.HEAD_MM + r * WeeklyGeom.ROW_MM
+        val mark = when (byRow[r]?.state) { WishState.BOUGHT -> "○"; WishState.SKIPPED -> "✕"; WishState.THINKING -> "△"; null -> null }
+        if (mark != null) text(mark, 2f, y + 5.6f, ppm, 3.4f, PaperColors.Accent, bold = true)
+        else drawCircle(LINE, 0.5f * ppm, Offset(4f * ppm, (y + 4f) * ppm))
+        hLine(y + WeeklyGeom.ROW_MM, WeeklyGeom.MARK_MM, bw - 1f, ppm)
+    }
+}
+
+/** §6-2 해빗 (M, 최대 5줄). 머리줄 요일은 주 시작 요일부터. 이름 칸 톡 = 해빗 고치기 */
+private fun DrawScope.habits(w: WidgetEntity, bw: Float, ppm: Float, start: LocalDate?, data: WeekData?) {
+    val g = WeeklyGeom.habitGrid(w)
+    text("해빗", 1.5f, WeeklyGeom.HEAD_MM - 1.2f, ppm, 2.8f, PaperColors.Ink, bold = true)
+    if (start != null) repeat(7) { c ->
+        val d = start.plusDays(c.toLong())
+        text(dow(d), g.nameW + g.cell * c + g.cell * 0.3f, WeeklyGeom.HEAD_MM - 1.2f, ppm, 2.4f, if (d.dayOfWeek == DayOfWeek.SUNDAY) PaperColors.Sunday else SOFT)
+    }
+    hLine(WeeklyGeom.HEAD_MM, 0f, bw, ppm, 0.3f)
+    val habits = data?.habits.orEmpty()
+    repeat(WeeklyRules.MAX_HABITS) { r ->
+        val y = WeeklyGeom.HEAD_MM + r * g.rowH
+        if (r > 0) hLine(y, 1f, bw - 1f, ppm)
+        val h = habits.getOrNull(r)
+        if (h == null) {
+            if (r == habits.size) text("＋ 해빗", 1.5f, y + g.rowH * 0.72f, ppm, 2.4f, SOFT)
+            return@repeat
+        }
+        text(h.name, 1.5f, y + g.rowH * 0.72f, ppm, 2.5f, PaperColors.Body, maxWidthMm = g.nameW - 2f)
+        repeat(7) { c ->
+            val on = start != null && (start.plusDays(c.toLong()).toEpochDay() to h.id) in data!!.done
+            val cx = g.nameW + g.cell * (c + 0.5f); val cy = y + g.rowH / 2
+            drawCircle(if (on) PaperColors.Accent else SOFT, minOf(g.cell, g.rowH) * 0.3f * ppm, Offset(cx * ppm, cy * ppm),
+                style = if (on) Fill else Stroke(0.3f * ppm))
+        }
+    }
+}
+
+/** §6-2 무드 (S): 요일마다 동그라미, 톡하면 1~5만 고르는 판 (§6-4 범위는 화면이 막아요) */
+private fun DrawScope.moods(w: WidgetEntity, bw: Float, bh: Float, ppm: Float, start: LocalDate?, data: WeekData?) {
+    blockTitle("무드", ppm, bw)
+    val cw = WeeklyGeom.moodCell(w)
+    if (start == null) return
+    val r = minOf(cw, bh - WeeklyGeom.HEAD_MM - 5f) * 0.32f
+    repeat(7) { c ->
+        val d = start.plusDays(c.toLong())
+        val cx = cw * (c + 0.5f)
+        text(dow(d), cx - 1.2f, WeeklyGeom.HEAD_MM + 3.6f, ppm, 2.4f, if (d.dayOfWeek == DayOfWeek.SUNDAY) PaperColors.Sunday else SOFT)
+        val cy = WeeklyGeom.HEAD_MM + 5f + (bh - WeeklyGeom.HEAD_MM - 5f) / 2
+        val level = data?.moods?.get(d.toEpochDay())
+        if (level != null) {
+            drawCircle(PaperColors.AccentSoft, r * ppm, Offset(cx * ppm, cy * ppm))
+            text("$level", cx - 0.9f, cy + 1.1f, ppm, 3f, PaperColors.Accent, bold = true)
+        } else drawCircle(SOFT, r * ppm, Offset(cx * ppm, cy * ppm), style = Stroke(0.3f * ppm))
+    }
+}
+
+/**
+ * §6-2 주간 회고 (S, 손글씨). KPT면 K/P/T 가로 3줄 안내선을 배경에만 그려요 (필기와 따로).
+ * 맨 밑 두 줄은 §6-3 주간 지출 합계 (§3-5 TBD-2: 회고 블록 밑 한 줄)
+ */
+private fun DrawScope.retro(bw: Float, bh: Float, ppm: Float, style: RetroStyle, data: WeekData?) {
+    blockTitle("주간 회고", ppm, bw, note = if (style == RetroStyle.KPT) "KPT" else null)
+    val top = WeeklyGeom.HEAD_MM; val bottom = bh - WeeklyGeom.SUM_MM
+    if (style == RetroStyle.KPT) {
+        val h = (bottom - top) / 3
+        RetroStyle.KPT_ROWS.forEachIndexed { i, (k, word) ->
+            val y = top + i * h
+            if (i > 0) hLine(y, 1f, bw - 1f, ppm)
+            text(k, 1.5f, y + 3.4f, ppm, 2.8f, SOFT, bold = true)
+            text(word, 4.5f, y + 3.4f, ppm, 2.2f, SOFT)
+        }
+    }
+    hLine(bottom, 0f, bw, ppm, 0.3f)
+    val s = data?.summary ?: return
+    text(if (s.isEstimate) "예상 주간 합계 ${won(s.total)}원" else "주간 합계 ${won(s.total)}원", 1.5f, bottom + 3.8f, ppm, 2.6f, PaperColors.Ink, bold = true)
+    var x = 1.5f
+    if (s.unconfirmed > 0) {
+        drawCircle(PaperColors.Pending, 0.6f * ppm, Offset((x + 0.6f) * ppm, (bottom + 6.9f) * ppm))
+        val t = "미확정 ${s.unconfirmed}건 포함" + if (s.needsCheck > 0) " ·" else ""
+        text(t, x + 1.8f, bottom + 7.6f, ppm, 2.2f, SOFT); x += 1.8f + textWidthMm("$t ", 2.2f)
+    }
+    if (s.needsCheck > 0) text("확인 필요 ${s.needsCheck}건 제외", x, bottom + 7.6f, ppm, 2.2f, PaperColors.Sunday)
+}

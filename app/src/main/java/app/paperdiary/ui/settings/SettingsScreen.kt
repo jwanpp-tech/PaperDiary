@@ -57,6 +57,7 @@ fun SettingsScreen(onBack: () -> Unit) {
     var confirm by remember { mutableStateOf<Manifest?>(null) }
     var autos by remember { mutableStateOf(g.backup.autoBackups()) }
     val trashed by g.binder.trashed().collectAsState(emptyList())
+    val retroStyle by g.meta.retroStyle.collectAsState()
 
     fun inspectThen(uri: Uri) = scope.launch {
         status = "백업 파일을 확인하는 중…"
@@ -103,6 +104,16 @@ fun SettingsScreen(onBack: () -> Unit) {
                 }
             }
             TextButton({ scope.launch { status = "자동 백업 만드는 중…"; g.backup.autoBackup(); autos = g.backup.autoBackups(); status = "확인했어요 (바뀐 게 없으면 건너뛰어요)" } }) { Text("지금 자동 백업 한 번 돌리기") }
+
+            HorizontalDivider()
+            Text("주간 회고 모양", style = MaterialTheme.typography.titleMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                app.paperdiary.core.weekly.RetroStyle.entries.forEach { s ->
+                    if (retroStyle == s) Button({}) { Text(s.label) }
+                    else OutlinedButton({ scope.launch { g.meta.setRetroStyle(s) } }) { Text(s.label) }
+                }
+            }
+            Text("KPT는 회고 칸에 K·P·T 안내선만 그려요. 쓴 글씨는 그대로예요.", style = MaterialTheme.typography.bodySmall)
 
             HorizontalDivider()
             Text("휴지통 (7일 뒤 지워져요)", style = MaterialTheme.typography.titleMedium)

@@ -26,7 +26,8 @@ object PaperColors {
     val Muted = Color(0xFF6B6B6B)        // §2 보조 글씨 (Desk 위 4.5:1 이상)
     val Accent = Color(0xFF3E5C8A)       // §5 화면 UI 강조색 (차분한 파랑) 하나만
     val AccentSoft = Color(0xFFE3E9F2)   // §2 강조 옅은 바탕 (고른 칸·주 버튼)
-    val Sunday = Color(0xFFC0453A)       // §2 일요일·알림 (= 펜 빨강)
+    val Sunday = Color(0xFFC0453A)       // §2 일요일·알림 (= 펜 빨강) · §3-4 확인 필요 글씨
+    val Pending = Color(0xFFC9772E)      // §2 · §3-4 미확정 점 (= 펜 주황)
 }
 
 /** DESIGN.md §2 모양: 모서리는 고르게 조금만 둥글게 */

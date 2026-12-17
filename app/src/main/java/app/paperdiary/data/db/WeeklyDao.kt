@@ -22,6 +22,10 @@ interface WeeklyDao {
     @Upsert suspend fun upsertChecklist(c: ChecklistItemEntity)
     @Query("DELETE FROM checklist_item WHERE id = :id") suspend fun deleteChecklist(id: String)
 
+    // 종이 칸 한 줄 = sort 번호 하나 (손글씨는 위젯 획으로 그 줄 위에 있어요)
+    @Query("SELECT * FROM checklist_item WHERE date = :week AND sort = :row LIMIT 1") suspend fun checklistRow(week: Long, row: Int): ChecklistItemEntity?
+    @Query("SELECT * FROM wish_item WHERE date = :week AND sort = :row LIMIT 1") suspend fun wishRow(week: Long, row: Int): WishItemEntity?
+
     // ── 해빗: 지우지 않고 archived로 숨겨요 (지난 체크 기록 보존) ──
     @Query("SELECT * FROM habit WHERE archived = 0 ORDER BY sort, id") fun activeHabits(): Flow<List<HabitEntity>>
     @Query("SELECT * FROM habit ORDER BY archived, sort, id") fun allHabits(): Flow<List<HabitEntity>>

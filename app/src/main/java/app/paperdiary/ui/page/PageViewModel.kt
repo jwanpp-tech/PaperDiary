@@ -31,8 +31,16 @@ import app.paperdiary.data.db.calendarRange
 import app.paperdiary.data.db.calendarStart
 import app.paperdiary.data.db.calendarStep
 import app.paperdiary.data.uuid
+import app.paperdiary.core.weekly.RetroStyle
+import app.paperdiary.core.weekly.WeeklyRules
+import app.paperdiary.data.WeekData
+import app.paperdiary.data.db.HabitEntity
 import app.paperdiary.ink.InkCompat
+import app.paperdiary.ui.widgets.WeeklyGeom
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -109,6 +117,10 @@ sealed interface TapResult {
     data object None : TapResult
     data class PickPhoto(val widgetId: String) : TapResult
     data object NeedCalendar : TapResult
+    /** v10 무드 칸: 1~5만 고르는 판을 열어요 */
+    data class PickMood(val date: LocalDate, val current: Int?) : TapResult
+    /** v10 해빗 이름 칸: 해빗 더하기·이름 바꾸기·숨기기 */
+    data object EditHabits : TapResult
 }
 
 sealed interface Target {
@@ -130,7 +142,29 @@ class PageViewModel(private val g: AppGraph, val pageId: String) : ViewModel() {
     val page: StateFlow<PageEntity?> = repo.dao.pageFlow(pageId).stateIn(viewModelScope, SharingStarted.Eagerly, null)
     val widgets: StateFlow<List<WidgetEntity>> = repo.widgets(pageId).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val items: StateFlow<List<FreeItemEntity>> = repo.items(pageId).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
-    val weekStart: StateFlow<DayOfWeek> = g.weekStart.day                // DESIGN.md §6-4
+    val weekStart: StateFlow<DayOfWeek> = g.meta.weekStart               // DESIGN.md §6-4
+    val retroStyle: StateFlow<RetroStyle> = g.meta.retroStyle            // DESIGN.md §6-2
+    fun setRetroStyle(s: RetroStyle) = viewModelScope.launch { g.meta.setRetroStyle(s) }
+
+    private fun pageDateNow() = page.value?.date?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+
+    /** v10 위클리 블록이 보여 주는 주들 → 한 주 치 내용 (보통 한 주) */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val weeks: StateFlow<Map<LocalDate, WeekData>> = combine(page, widgets, weekStart) { p, ws, start ->
+        val pd = p?.date?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+        ws.filter { it.type.isWeekly }.mapNotNullTo(sortedSetOf()) { WeeklyGeom.weekOf(it, pd, start) }.toList()
+    }.distinctUntilChanged().flatMapLatest { list ->
+        if (list.isEmpty()) flowOf(emptyMap()) else combine(list.map(g.weekly::week)) { arr -> arr.associateBy { it.start } }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+
+    val allHabits: StateFlow<List<HabitEntity>> = g.weekly.allHabits().stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+    fun addHabit(name: String) = viewModelScope.launch { if (name.isNotBlank() && g.weekly.addHabit(name) == null) toast.tryEmit("해빗은 ${WeeklyRules.MAX_HABITS}개까지예요") }
+    fun renameHabit(id: String, name: String) = viewModelScope.launch { if (name.isNotBlank()) g.weekly.renameHabit(id, name) }
+    fun archiveHabit(id: String) = viewModelScope.launch { g.weekly.archiveHabit(id) }
+    fun unarchiveHabit(id: String) = viewModelScope.launch { if (!g.weekly.unarchiveHabit(id)) toast.tryEmit("해빗은 ${WeeklyRules.MAX_HABITS}개까지예요") }
+    /** 무드는 판에서 1~5만 골라요. 범위 밖이면 저장하지 않아요 */
+    fun setMood(date: LocalDate, level: Int) = viewModelScope.launch { if (WeeklyRules.isValidMood(level)) g.weekly.setMood(date, level) }
+    fun clearMood(date: LocalDate) = viewModelScope.launch { g.weekly.clearMood(date) }
 
     private val strokeCache = ConcurrentHashMap<String, Stroke>()
     private fun keyOf(r: StrokeEntity) = "${r.id}|${r.colorArgb}|${r.sizeMm}|${r.inputs.contentHashCode()}"
@@ -325,7 +359,7 @@ class PageViewModel(private val g: AppGraph, val pageId: String) : ViewModel() {
                 taken += Grid.box(spot.first, spot.second, sw, sh)
                 WidgetEntity(uuid(), pageId, type, spot.first, spot.second, sw, sh, z = z++,
                     angle = if (type == WidgetType.POLAROID) -4f else 0f,
-                    payload = if (type.isCalendar && dateless) type.calendarStart(today, weekStart.value).toString() else "")
+                    payload = if (type.needsAnchor && dateless) type.calendarStart(today, weekStart.value).toString() else "")
             }
             commitLocked(Edit(wAfter = added))
             onAdded(added.map { it.id })
@@ -338,8 +372,14 @@ class PageViewModel(private val g: AppGraph, val pageId: String) : ViewModel() {
             if (page.value?.date != null) return@locked
             val w = widgets.value.firstOrNull { it.id == id } ?: return@locked
             val d = w.calendarDate(null) ?: return@locked
-            val isWeek = w.type == WidgetType.WEEK_LEFT || w.type == WidgetType.WEEK_RIGHT
-            val before = widgets.value.filter { it.id == id || (isWeek && it.payload == w.payload && (it.type == WidgetType.WEEK_LEFT || it.type == WidgetType.WEEK_RIGHT)) }
+            // 주간 일정 왼쪽·오른쪽은 같이, 위클리 블록끼리도 같이 (같은 주를 보던 것만)
+            fun family(t: WidgetType) = when {
+                t == WidgetType.WEEK_LEFT || t == WidgetType.WEEK_RIGHT -> 1
+                t.isWeekly -> 2
+                else -> 0
+            }
+            val fam = family(w.type)
+            val before = widgets.value.filter { it.id == id || (fam != 0 && it.payload == w.payload && family(it.type) == fam) }
             val after = before.map { it.copy(payload = w.type.calendarStep(d, n).toString()) }
             commitLocked(Edit(wBefore = before, wAfter = after))
         }
@@ -455,8 +495,42 @@ class PageViewModel(private val g: AppGraph, val pageId: String) : ViewModel() {
             w.type == WidgetType.TODO -> { toggleTodo(w, local); TapResult.None }
             w.type == WidgetType.HABIT -> { toggleHabit(w, local); TapResult.None }
             w.type == WidgetType.POMODORO -> { pomodoroTap(w); TapResult.None }
+            w.type.isWeekly -> weeklyTap(w, local)
             else -> TapResult.None
         }
+    }
+
+    /** v10 위클리 블록 톡. 글씨는 펜으로 쓰고, 톡은 표시 칸만 바꿔요 */
+    private fun weeklyTap(w: WidgetEntity, local: Pt): TapResult {
+        val start = WeeklyGeom.weekOf(w, pageDateNow(), weekStart.value) ?: return TapResult.None
+        val y = local.y - WeeklyGeom.HEAD_MM
+        if (y < 0) return TapResult.None
+        when (w.type) {
+            WidgetType.CHECKLIST, WidgetType.WISHLIST -> {
+                if (local.x > WeeklyGeom.MARK_MM) return TapResult.None
+                val row = (y / WeeklyGeom.ROW_MM).toInt().takeIf { it < WeeklyGeom.listRows(w) } ?: return TapResult.None
+                viewModelScope.launch {
+                    if (w.type == WidgetType.CHECKLIST) g.weekly.toggleChecklistRow(start, row) else g.weekly.cycleWishRow(start, row)
+                }
+            }
+            WidgetType.HABIT_WEEK -> {
+                val gr = WeeklyGeom.habitGrid(w)
+                val row = (y / gr.rowH).toInt()
+                val habit = weeks.value[start]?.habits?.getOrNull(row)
+                if (local.x < gr.nameW || habit == null) return TapResult.EditHabits
+                val col = ((local.x - gr.nameW) / gr.cell).toInt().takeIf { it in 0..6 } ?: return TapResult.None
+                val day = start.plusDays(col.toLong())
+                val done = (day.toEpochDay() to habit.id) in weeks.value[start]?.done.orEmpty()
+                viewModelScope.launch { g.weekly.setHabitDone(day, habit.id, !done) }
+            }
+            WidgetType.MOOD_WEEK -> {
+                val col = (local.x / WeeklyGeom.moodCell(w)).toInt().coerceIn(0, 6)
+                val day = start.plusDays(col.toLong())
+                return TapResult.PickMood(day, weeks.value[start]?.moods?.get(day.toEpochDay()))
+            }
+            else -> Unit
+        }
+        return TapResult.None
     }
 
     fun longPress(p: Pt): Target = hitItem(p)?.let { Target.OnItem(it) } ?: hitWidget(p)?.let { Target.OnWidget(it) } ?: Target.Empty(p)

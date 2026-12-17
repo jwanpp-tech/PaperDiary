@@ -15,6 +15,8 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import app.paperdiary.core.binder.weekStartOf
+import app.paperdiary.core.weekly.RetroStyle
+import app.paperdiary.data.WeekData
 import app.paperdiary.data.calendar.CalEvent
 import app.paperdiary.data.db.WidgetEntity
 import app.paperdiary.data.db.WidgetType
@@ -46,6 +48,8 @@ class WidgetLook(
     val pomodoroEndAt: Long?,
     val now: Long,
     val weekStart: DayOfWeek = DayOfWeek.MONDAY,               // DESIGN.md §6-4 week_start
+    val weeks: Map<LocalDate, WeekData> = emptyMap(),          // v10 위클리 블록 내용 (주 첫날 → 한 주 치)
+    val retroStyle: RetroStyle = RetroStyle.FREE,              // §6-2 retro_style
 )
 
 /** 위젯 로컬 좌표(mm)로 그려요. (0,0) = 회전 전 상자 왼쪽 위. 회전은 바깥 graphicsLayer가 해요 */
@@ -54,6 +58,7 @@ fun DrawScope.drawWidget(w: WidgetEntity, ppm: Float, look: WidgetLook) {
     fun px(mm: Float) = mm * ppm
     when {
         w.type.isPhoto -> { drawPhoto(w, ppm, look.photo); return }
+        w.type.isWeekly -> { drawWeekly(w, ppm, look); return }       // v10 위클리 올인원 블록 (WeeklyViews.kt)
         w.type.isCalendar && !look.calendarAllowed -> {                    // ⑩-5 권한 거절: 종이 쪽지 + 단추
             frame(bw, bh, ppm, fill = PaperColors.Paper)
             text("구글 일정을 이 칸에 보여 드릴게요", 2f, 7f, ppm, 3f, SOFT)
@@ -140,7 +145,7 @@ fun DrawScope.drawWidget(w: WidgetEntity, ppm: Float, look: WidgetLook) {
     if (w.locked) text("🔒", bw - 5f, 4.5f, ppm, 3f, SOFT)
 }
 
-private fun DrawScope.frame(bw: Float, bh: Float, ppm: Float, fill: Color? = null) {
+internal fun DrawScope.frame(bw: Float, bh: Float, ppm: Float, fill: Color? = null) {
     fill?.let { drawRoundRect(it, Offset.Zero, Size(bw * ppm, bh * ppm), CornerRadius(1.5f * ppm)) }
     drawRoundRect(LINE, Offset.Zero, Size(bw * ppm, bh * ppm), CornerRadius(1.5f * ppm), style = Stroke(0.3f * ppm))
 }

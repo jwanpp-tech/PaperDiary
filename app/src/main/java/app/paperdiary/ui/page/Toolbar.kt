@@ -68,6 +68,10 @@ private val WIDGET_MENU = listOf(
     WidgetType.TODO to "할 일", WidgetType.HABIT to "습관", WidgetType.POMODORO to "뽀모도로",
     WidgetType.MINI_CAL to "미니 달력", WidgetType.MEMO to "메모", WidgetType.PHOTO to "사진", WidgetType.POLAROID to "폴라로이드",
     WidgetType.MONTH_CAL to "월간 일정", WidgetType.WEEK_LEFT to "주간 일정", WidgetType.DAY_TIMELINE to "하루 일정",
+    // v10 위클리 올인원 블록 (한 번에 넣으려면 템플릿 '위클리 올인원')
+    WidgetType.WEEK_ROWS_L to "날짜 줄 (좌 3일)", WidgetType.WEEK_ROWS_R to "날짜 줄 (우 4일)",
+    WidgetType.CHECKLIST to "체크리스트", WidgetType.WISHLIST to "위시리스트", WidgetType.HABIT_WEEK to "해빗 (주간)",
+    WidgetType.MOOD_WEEK to "무드", WidgetType.RETRO to "주간 회고",
 )
 
 /**
