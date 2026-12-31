@@ -14,7 +14,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** 속지 안 내용(획·위젯·자유 요소) 읽기·쓰기. 쓰기 함수는 Locks.edit 안에서 불러요. */
-class DiaryRepository(private val db: AppDatabase) {
+class DiaryRepository(private val db: AppDatabase, private val weekly: WeeklyRepo) {
     val dao = db.dao()
 
     fun strokes(pageId: String): Flow<List<StrokeEntity>> = dao.strokesOf(pageId)
@@ -52,6 +52,7 @@ class DiaryRepository(private val db: AppDatabase) {
             if (sIn.isNotEmpty()) dao.upsertStrokes(sIn)
             dao.bumpVersions(e.pages)
         }
+        (e.removed + e.added).mapNotNull { it.inkGroupId }.distinct().forEach(weekly::inkChanged)
     }
 
     suspend fun saveViewport(pageId: String, s: Float, x: Float, y: Float) = locked { dao.saveViewport(pageId, s, x, y) }

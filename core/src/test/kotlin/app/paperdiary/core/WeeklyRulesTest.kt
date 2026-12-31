@@ -15,6 +15,16 @@ import org.junit.Test
 
 /** DESIGN.md §6-3 합계 · §6-4 mood 범위 */
 class WeeklyRulesTest {
+    @Test fun newInkImmediatelyChangesWeeklyTotal() {
+        val rows = mutableListOf<Pair<Long?, app.paperdiary.core.db.ExpenseState>>(100L to CONFIRMED)
+        for (s in listOf("4500", "4,500", "4500원", "4.5천", "1만", "-500", "2개 3000", "메모", "1.5"))
+            rows += app.paperdiary.core.weekly.ExpenseInk.parse(s)
+        val result = ExpenseSummary.of(rows)
+        assertEquals(28100L, result.total)
+        assertEquals(5, result.unconfirmed)
+        assertEquals(4, result.needsCheck)
+    }
+
     @Test fun needs_check_is_left_out_and_recognized_is_counted() {   // §7-2
         val s = ExpenseSummary.of(listOf(4500L to RECOGNIZED, 9000L to CONFIRMED, 3000L to NEEDS_CHECK, null to NEEDS_CHECK))
         assertEquals(13500L, s.total)

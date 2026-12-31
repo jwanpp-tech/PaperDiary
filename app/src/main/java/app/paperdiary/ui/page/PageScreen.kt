@@ -94,6 +94,18 @@ fun PageScreen(pageId: String, leaf: Leaf, active: Boolean, onTurn: (Int) -> Uni
     val weekStart by vm.weekStart.collectAsState()
     val weeks by vm.weeks.collectAsState()
     val retroStyle by vm.retroStyle.collectAsState()
+    var expense by remember { mutableStateOf<TapResult.Expense?>(null) }
+    expense?.row?.let { row ->
+        var value by remember(row) { mutableStateOf(row.amount?.toString().orEmpty()) }
+        AlertDialog({ expense = null }, title = { Text("지출 금액 확인") },
+            text = { OutlinedTextField(value, { value = it.filter { c -> c in '0'..'9' } },
+                label = { Text("금액(원)") }, supportingText = { Text(row.memo ?: "인식 준비 중 · 직접 입력 가능") }) },
+            confirmButton = { TextButton({
+                value.toLongOrNull()?.let { vm.confirmExpense(row.inkGroupId, it) }
+                expense = null
+            }, enabled = value.toLongOrNull() != null) { Text("확인") } },
+            dismissButton = { TextButton({ expense = null }) { Text("취소") } })
+    }
     var moodPick by remember { mutableStateOf<TapResult.PickMood?>(null) }
     var habitsOpen by remember { mutableStateOf(false) }
     val pomodoro by vm.pomodoroEnd.collectAsState()
@@ -233,6 +245,7 @@ fun PageScreen(pageId: String, leaf: Leaf, active: Boolean, onTurn: (Int) -> Uni
                     when (val r = vm.tap(p, calendarAllowed)) {
                         is TapResult.PickPhoto -> launchPhoto(r.widgetId)
                         TapResult.NeedCalendar -> askCalendar.launch(Manifest.permission.READ_CALENDAR)
+                        is TapResult.Expense -> expense = r
                         is TapResult.PickMood -> moodPick = r
                         TapResult.EditHabits -> habitsOpen = true
                         TapResult.None -> Unit

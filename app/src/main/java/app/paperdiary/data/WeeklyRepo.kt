@@ -12,6 +12,13 @@ import app.paperdiary.data.db.HabitEntity
 import app.paperdiary.data.db.MoodEntity
 import app.paperdiary.data.db.WishItemEntity
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.*
+import kotlinx.coroutines.tasks.await
+import com.google.mlkit.vision.digitalink.*
+import com.google.mlkit.common.model.DownloadConditions
+import com.google.mlkit.common.model.RemoteModelManager
+import app.paperdiary.core.ink.InputCodec
+import app.paperdiary.core.weekly.ExpenseInk
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.withLock
@@ -137,11 +144,69 @@ class WeeklyRepo(private val db: AppDatabase) {
         expenses(from, to).map { rows -> ExpenseSummary.of(rows.map { it.amount to it.state }) }
 
     /** 인식 결과·직접 입력 저장. (date, inkGroupId)가 같으면 덮어써요 */
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val jobs = mutableMapOf<String, Job>()
+    private var lastLine: Pair<String, CompletableDeferred<Unit>>? = null
+
+    suspend fun resumePending() = write {
+        dao.pendingGroups().filterNot(jobs::containsKey).forEach(::inkChanged)
+    }
+
+    private val model by lazy {
+        DigitalInkRecognitionModel.builder(requireNotNull(DigitalInkRecognitionModelIdentifier.fromLanguageTag("ko"))).build()
+    }
+    private val recognizer by lazy {
+        DigitalInkRecognition.getClient(DigitalInkRecognizerOptions.builder(model).build())
+    }
+
+    // applyEdit holds Locks.edit. Cancellation is checked again inside write.
+    fun inkChanged(group: String) {
+        val day = group.substringBefore(':').toLongOrNull() ?: return
+        lastLine?.let { (previous, signal) -> if (previous != group) signal.complete(Unit) }
+        val nextLine = CompletableDeferred<Unit>()
+        lastLine = group to nextLine
+        jobs.remove(group)?.cancel()
+        jobs[group] = scope.launch {
+            try {
+                val rows = dao.groupInk(group)
+                if (rows.isEmpty()) {
+                    dropExpenseIfNoStrokes(group)
+                    return@launch
+                }
+                val date = LocalDate.ofEpochDay(day)
+                putExpense(date, group, null, ExpenseState.NEEDS_CHECK)
+                withTimeoutOrNull(1500L) { nextLine.await() }
+                val ink = Ink.builder()
+                for (row in rows) {
+                    val stroke = Ink.Stroke.builder()
+                    for (p in InputCodec.points(row.inputs)) stroke.addPoint(Ink.Point.create(p.x, p.y))
+                    ink.addStroke(stroke.build())
+                }
+                val manager = RemoteModelManager.getInstance()
+                if (!manager.isModelDownloaded(model).await())
+                    manager.download(model, DownloadConditions.Builder().requireWifi().build()).await()
+                val texts = recognizer.recognize(ink.build()).await().candidates.map { it.text }
+                val (amount, state) = ExpenseInk.parse(texts.firstOrNull().orEmpty())
+                putExpense(date, group, amount, state, texts.take(3).joinToString(" / "))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.w("ExpenseInk", "Recognition unavailable", e)
+            } finally {
+                val job = coroutineContext[Job]
+                withContext(NonCancellable) {
+                    Locks.edit.withLock { if (jobs[group] === job) jobs.remove(group) }
+                }
+            }
+        }
+    }
+
     suspend fun putExpense(date: LocalDate, inkGroupId: String, amount: Long?, state: ExpenseState, memo: String? = null) =
-        write { dao.upsertExpense(ExpenseEntity(date.toEpochDay(), inkGroupId, amount, memo, state)) }
+        write { currentCoroutineContext().ensureActive(); dao.upsertExpense(ExpenseEntity(date.toEpochDay(), inkGroupId, amount, memo, state)) }
 
     /** 사용자가 금액을 확인했어요 → CONFIRMED */
     suspend fun confirmExpense(inkGroupId: String, amount: Long) = write {
+        jobs.remove(inkGroupId)?.cancel()
         dao.expenseOf(inkGroupId)?.let { dao.upsertExpense(it.copy(amount = amount, state = ExpenseState.CONFIRMED)) }
     }
 

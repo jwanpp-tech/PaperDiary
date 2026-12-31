@@ -62,3 +62,19 @@ data class ExpenseSummary(
         )
     }
 }
+
+object ExpenseInk {
+    private val token = Regex("""[0-9][0-9,.]*[천만]?원?""")
+    fun parse(text: String): Pair<Long?, ExpenseState> {
+        val check = null to ExpenseState.NEEDS_CHECK
+        if (text.any { it in "-−환불" }) return check
+        val matches = token.findAll(text.replace(Regex("""\s+(?=[천만원])"""), "")).toList()
+        val raw = matches.lastOrNull()?.value?.removeSuffix("원") ?: return check
+        val scale = when (raw.last()) { '천' -> 3; '만' -> 4; else -> 0 }
+        val number = if (scale > 0) raw.dropLast(1) else raw
+        if (!number.matches(Regex("""(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?""")) ||
+            (scale == 0 && '.' in number)) return check
+        val amount = runCatching { number.replace(",", "").toBigDecimal().movePointRight(scale).longValueExact() }.getOrNull() ?: return check
+        return amount to if (matches.size == 1) ExpenseState.RECOGNIZED else ExpenseState.NEEDS_CHECK
+    }
+}

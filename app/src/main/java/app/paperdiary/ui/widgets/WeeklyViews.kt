@@ -104,6 +104,11 @@ private fun DrawScope.weekRows(w: WidgetEntity, bw: Float, bh: Float, ppm: Float
         val red = d.dayOfWeek == DayOfWeek.SUNDAY
         text("${d.dayOfMonth}", x[0] + 1f, top + 5f, ppm, 3.6f, if (red) PaperColors.Sunday else PaperColors.Ink, bold = true)
         text(dow(d), x[0] + 1f, top + 9f, ppm, 2.6f, if (red) PaperColors.Sunday else SOFT)
+        var guide = WeeklyGeom.ROW_MM
+        while (guide + 4f < rowH) {
+            hLine(top + guide, x[WeeklyLayout.SPEND], bw, ppm)
+            guide += WeeklyGeom.ROW_MM
+        }
         data?.let { spendCell(it, d, x[WeeklyLayout.SPEND], x[WeeklyLayout.SPEND + 1], top, ppm) }
     }
 }
@@ -115,12 +120,17 @@ private fun DrawScope.weekRows(w: WidgetEntity, bw: Float, bh: Float, ppm: Float
 private fun DrawScope.spendCell(data: WeekData, d: LocalDate, x0: Float, x1: Float, top: Float, ppm: Float) {
     val rows = data.expensesOn(d)
     if (rows.isEmpty()) return
-    val counted = rows.filter { it.state != ExpenseState.NEEDS_CHECK }
-    if (counted.isNotEmpty()) {
-        textRight(won(counted.sumOf { it.amount ?: 0L }), x1 - 1f, top + 4f, ppm, 2.4f, SOFT)
-        if (counted.any { it.state == ExpenseState.RECOGNIZED }) drawCircle(PaperColors.Pending, 0.6f * ppm, Offset((x0 + 1.4f) * ppm, (top + 3.2f) * ppm))
+    rows.forEach { row ->
+        val line = row.inkGroupId.substringAfterLast(':').toIntOrNull() ?: 0
+        val y = top + line * WeeklyGeom.ROW_MM
+        if (row.state == ExpenseState.NEEDS_CHECK) {
+            val label = if (row.memo == null) "인식 준비 중" else "확인 필요"
+            textRight(label, x1 - 1f, y + 3f, ppm, 2.2f, PaperColors.Sunday)
+        } else {
+            textRight(won(row.amount ?: 0L), x1 - 1f, y + 3f, ppm, 2.4f, SOFT)
+            if (row.state == ExpenseState.RECOGNIZED) drawCircle(PaperColors.Pending, 0.6f * ppm, Offset((x0 + 1.4f) * ppm, (y + 2.2f) * ppm))
+        }
     }
-    if (rows.any { it.state == ExpenseState.NEEDS_CHECK }) textRight("확인 필요", x1 - 1f, top + 7.2f, ppm, 2.2f, PaperColors.Sunday)
 }
 
 private fun DrawScope.blockTitle(title: String, ppm: Float, bw: Float, note: String? = null) {

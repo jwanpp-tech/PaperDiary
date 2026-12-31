@@ -76,6 +76,7 @@ dependencies {
     implementation(libs.ink.rendering)
     implementation(libs.ink.strokes)
 
+    implementation("com.google.mlkit:digital-ink-recognition:18.1.0")
     implementation(libs.mlkit.subject.segmentation)
     implementation(libs.process.phoenix)
 

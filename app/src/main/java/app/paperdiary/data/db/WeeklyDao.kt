@@ -48,5 +48,10 @@ interface WeeklyDao {
     @Query("SELECT * FROM expense WHERE ink_group_id = :group") suspend fun expenseOf(group: String): ExpenseEntity?
     @Upsert suspend fun upsertExpense(e: ExpenseEntity)
     @Query("DELETE FROM expense WHERE ink_group_id = :group") suspend fun deleteExpense(group: String)
+    @Query("SELECT DISTINCT s.inkGroupId FROM StrokeEntity s LEFT JOIN expense e ON e.ink_group_id = s.inkGroupId WHERE s.inkGroupId IS NOT NULL AND (e.ink_group_id IS NULL OR (e.state = 'NEEDS_CHECK' AND e.memo IS NULL))")
+    suspend fun pendingGroups(): List<String>
+
+    @Query("SELECT * FROM StrokeEntity WHERE inkGroupId = :group ORDER BY createdAt, id")
+    suspend fun groupInk(group: String): List<StrokeEntity>
     @Query("SELECT COUNT(*) FROM StrokeEntity WHERE inkGroupId = :group") suspend fun strokeCountOf(group: String): Int
 }

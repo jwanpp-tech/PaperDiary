@@ -120,6 +120,7 @@ sealed interface TapResult {
     /** v10 무드 칸: 1~5만 고르는 판을 열어요 */
     data class PickMood(val date: LocalDate, val current: Int?) : TapResult
     /** v10 해빗 이름 칸: 해빗 더하기·이름 바꾸기·숨기기 */
+    data class Expense(val row: app.paperdiary.data.db.ExpenseEntity) : TapResult
     data object EditHabits : TapResult
 }
 
@@ -214,6 +215,7 @@ class PageViewModel(private val g: AppGraph, val pageId: String) : ViewModel() {
     private fun StrokeEntity.mapped(f: (Pt) -> Pt, sizeScale: Float = 1f, page: String = pageId, owner: String? = ownerId, newId: Boolean = false) =
         copy(
             id = if (newId) uuid() else id, pageId = page, ownerId = owner,
+            inkGroupId = if (newId || page != pageId || owner != ownerId) null else inkGroupId,
             sizeMm = (sizeMm * sizeScale).coerceIn(PenSpec.MIN_SIZE_MM, PenSpec.MAX_SIZE_MM),
             inputs = InputCodec.transform(inputs, f),
         )
@@ -244,12 +246,30 @@ class PageViewModel(private val g: AppGraph, val pageId: String) : ViewModel() {
     }
 
     /** ⑨-3 방금 끝난 획 (좌표 = 속지 mm) → 주인 로컬로 저장 */
+    private fun expenseGroup(w: WidgetEntity, p: Pt): String? {
+        if (w.type != WidgetType.WEEK_ROWS_L && w.type != WidgetType.WEEK_ROWS_R) return null
+        val b = w.box()
+        val layout = app.paperdiary.core.weekly.WeeklyLayout
+        if (p.x !in layout.edges(b.width)[layout.SPEND]..b.width || p.y !in WeeklyGeom.HEAD_MM..b.height) return null
+        val days = WeeklyGeom.days(w.type)
+        val height = (b.height - WeeklyGeom.HEAD_MM) / days.count()
+        val y = p.y - WeeklyGeom.HEAD_MM
+        val index = (y / height).toInt().coerceAtMost(days.count() - 1)
+        val date = WeeklyGeom.weekOf(w, pageDateNow(), weekStart.value)?.plusDays((days.first + index).toLong()) ?: return null
+        val line = ((y - index * height) / WeeklyGeom.ROW_MM).toInt()
+            .coerceAtMost(((height - 4f) / WeeklyGeom.ROW_MM).toInt().coerceAtLeast(0))
+        return "${date.toEpochDay()}:${w.id}:$line"
+    }
+
+    fun confirmExpense(group: String, amount: Long) = viewModelScope.launch { g.weekly.confirmExpense(group, amount) }
+
     fun onInkFinished(stroke: Stroke, kind: PenKind, color: Int, sizeMm: Float, done: () -> Unit) = viewModelScope.launch {
         try {
             val c = Box.of(InkCompat.inputsOf(stroke).points.map { it.pt })?.center ?: return@launch
             val owner = ownerAt(c)
             val inputs = withContext(Dispatchers.Default) { InkCompat.inputsOf(stroke) { x, y -> toLocal(owner)(Pt(x, y)).let { it.x to it.y } } }
-            val row = repo.newStroke(pageId, owner, inputs, kind, color, sizeMm)
+            val group = hitWidget(c)?.let { expenseGroup(it, it.frame().pageToLocal(c)) }
+            val row = repo.newStroke(pageId, owner, inputs, kind, color, sizeMm).copy(inkGroupId = group)
             repo.locked { commitLocked(Edit(added = listOf(row))) }
         } finally { done() }
     }
@@ -506,6 +526,12 @@ class PageViewModel(private val g: AppGraph, val pageId: String) : ViewModel() {
         val y = local.y - WeeklyGeom.HEAD_MM
         if (y < 0) return TapResult.None
         when (w.type) {
+            WidgetType.WEEK_ROWS_L, WidgetType.WEEK_ROWS_R -> {
+                val group = expenseGroup(w, local) ?: return TapResult.None
+                val rows = weeks.value[start]?.expenses ?: return TapResult.None
+                val row = rows.find { it.inkGroupId == group } ?: return TapResult.None
+                return TapResult.Expense(row)
+            }
             WidgetType.CHECKLIST, WidgetType.WISHLIST -> {
                 if (local.x > WeeklyGeom.MARK_MM) return TapResult.None
                 val row = (y / WeeklyGeom.ROW_MM).toInt().takeIf { it < WeeklyGeom.listRows(w) } ?: return TapResult.None

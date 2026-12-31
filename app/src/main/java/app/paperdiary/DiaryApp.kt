@@ -31,7 +31,7 @@ class AppGraph(ctx: Context) {
     fun closeDb() = synchronized(this) { _db?.close(); _db = null }
 
     val media by lazy { MediaStore(app) }
-    val repo by lazy { DiaryRepository(db) }
+    val repo by lazy { DiaryRepository(db, weekly) }
     val binder by lazy { BinderRepo(db, meta.weekStart) }
     val calendar by lazy { CalendarSource(app) }
     val stickers by lazy { StickerRepo(db.dao(), media) }
@@ -56,6 +56,7 @@ class DiaryApp : Application() {
         PenTools.saveMyColors = { list -> appScope.launch { runCatching { graph.myColors.save(list) } } }
         appScope.launch {
             runCatching { PenTools.myColors.value = graph.myColors.load() }   // 펜 내 색 (DESIGN.md §5)
+            runCatching { graph.weekly.resumePending() }
             runCatching { graph.meta.load() }                                 // 주 시작 요일 · 회고 모양 (DESIGN.md §6-2 · §6-4)
             runCatching { graph.binder.purgeTrash() }   // 2. 휴지통 7일 (⑭)
             runCatching { graph.sweeper.sweep() }       // 3. 쓰지 않는 그림 정리 (⑫-6′ · ⑬-5′)
