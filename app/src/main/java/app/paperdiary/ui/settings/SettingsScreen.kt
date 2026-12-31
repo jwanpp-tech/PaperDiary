@@ -57,6 +57,7 @@ fun SettingsScreen(onBack: () -> Unit) {
     var confirm by remember { mutableStateOf<Manifest?>(null) }
     var autos by remember { mutableStateOf(g.backup.autoBackups()) }
     val trashed by g.binder.trashed().collectAsState(emptyList())
+    val openToday by g.meta.openToday.collectAsState()
     val retroStyle by g.meta.retroStyle.collectAsState()
 
     fun inspectThen(uri: Uri) = scope.launch {
@@ -113,6 +114,8 @@ fun SettingsScreen(onBack: () -> Unit) {
                     else OutlinedButton({ scope.launch { g.meta.setRetroStyle(s) } }) { Text(s.label) }
                 }
             }
+            Text("앱 열 때 오늘 속지로 이동")
+            Switch(openToday, { scope.launch { g.meta.setOpenToday(it) } })
             Text("KPT는 회고 칸에 K·P·T 안내선만 그려요. 쓴 글씨는 그대로예요.", style = MaterialTheme.typography.bodySmall)
 
             HorizontalDivider()

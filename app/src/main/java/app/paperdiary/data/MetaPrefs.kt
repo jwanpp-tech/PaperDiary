@@ -25,9 +25,17 @@ class MetaPrefs(private val db: () -> AppDatabase) {
     private val _retroStyle = MutableStateFlow(RetroStyle.FREE)
     val retroStyle: StateFlow<RetroStyle> = _retroStyle.asStateFlow()
 
+    private val _openToday = MutableStateFlow(true)
+    val openToday = _openToday.asStateFlow()
+    suspend fun setOpenToday(enabled: Boolean) {
+        put("open_today", if (enabled) 1L else 0L)
+        _openToday.value = enabled
+    }
+
     /** 앱이 시작할 때 한 번 */
     suspend fun load() {
         val dao = db().dao()
+        _openToday.value = dao.metaValue("open_today") != 0L
         _weekStart.value = weekStartFromMeta(dao.metaValue(Schema.META_WEEK_START))
         _retroStyle.value = RetroStyle.fromMeta(dao.metaValue(Schema.META_RETRO_STYLE))
     }

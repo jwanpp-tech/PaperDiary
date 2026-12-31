@@ -102,7 +102,7 @@ import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun BinderScreen(diaryId: String, onClose: () -> Unit) {
+fun BinderScreen(diaryId: String, onClose: () -> Unit, openToday: Boolean = false) {
     val ctx = LocalContext.current
     val g = ctx.graph
     val prefs = remember { ViewPrefs.of(ctx) }
@@ -119,7 +119,7 @@ fun BinderScreen(diaryId: String, onClose: () -> Unit) {
     fun leavesOf(spread: Int) = (spread * per until minOf(spread * per + per, spine.size)).toList()
     val spreads = (spine.size + per - 1) / per
 
-    val startLeaf = remember(diaryId) { vm.startIndex(diary, spine).coerceIn(0, (spine.size - 1).coerceAtLeast(0)) }
+    val startLeaf = remember(diaryId) { vm.startIndex(diary, spine, openToday).coerceIn(0, (spine.size - 1).coerceAtLeast(0)) }
     val pager = rememberPagerState(initialPage = spreadOf(startLeaf)) { spreads }
     val scope = rememberCoroutineScope()
     val snack = remember { SnackbarHostState() }
@@ -134,7 +134,7 @@ fun BinderScreen(diaryId: String, onClose: () -> Unit) {
     var renameOf by remember { mutableStateOf<Leaf?>(null) }
     var dailyPick by remember { mutableStateOf(false) }
     var dockChooser by remember { mutableStateOf(false) }
-    var focusSide by remember { mutableIntStateOf(0) }                         // 펼침에서 펜이 다루는 쪽 (0 왼쪽 · 1 오른쪽)
+    var focusSide by remember { mutableIntStateOf(startLeaf % per) }                         // 펼침에서 펜이 다루는 쪽 (0 왼쪽 · 1 오른쪽)
 
     val shown = leavesOf(pager.currentPage)
     val curIdx = shown.getOrElse(focusSide.coerceAtMost(shown.size - 1).coerceAtLeast(0)) { -1 }

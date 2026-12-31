@@ -31,8 +31,9 @@ class BinderViewModel(private val g: AppGraph, val diaryId: String) : ViewModel(
     fun pageId(d: DiaryEntity, leaf: Leaf) = g.binder.pageIdOf(d, leaf)
 
     /** ④-6 다이어리 열기 = 마지막 본 속지, 없으면 이번 주 */
-    fun startIndex(d: DiaryEntity, s: List<Leaf>): Int =
-        s.indexOfFirst { it.key == d.lastPageKey }.takeIf { it >= 0 }
+    fun startIndex(d: DiaryEntity, s: List<Leaf>, openToday: Boolean): Int =
+        (if (openToday) todayTarget(PageKind.DAILY, LocalDate.now(), s, g.binder.currentWeekStart).first else null)
+            ?: s.indexOfFirst { it.key == d.lastPageKey }.takeIf { it >= 0 }
             ?: todayTarget(PageKind.WEEKLY, LocalDate.now(), s, g.binder.currentWeekStart).first ?: 0
 
     /** 넘김이 멈춘 속지를 '연다' → 처음이면 행·기본 위젯이 생겨요 (④-4) */
