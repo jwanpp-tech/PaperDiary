@@ -33,7 +33,15 @@ class MetaPrefs(private val db: () -> AppDatabase) {
     }
 
     suspend fun setWeekStart(d: DayOfWeek) { put(Schema.META_WEEK_START, d.value.toLong()); _weekStart.value = d }
-    suspend fun setRetroStyle(s: RetroStyle) { put(Schema.META_RETRO_STYLE, s.meta); _retroStyle.value = s }
+    val showKptHelp = MutableStateFlow(false)
+    suspend fun setRetroStyle(s: RetroStyle) {
+        put(Schema.META_RETRO_STYLE, s.meta)
+        _retroStyle.value = s
+        if (s == RetroStyle.KPT && db().dao().metaValue("kpt_help_seen") != 1L) {
+            put("kpt_help_seen", 1L)
+            showKptHelp.value = true
+        }
+    }
 
     private suspend fun put(key: String, value: Long) {
         val x = db()

@@ -210,11 +210,10 @@ private fun DrawScope.retro(bw: Float, bh: Float, ppm: Float, style: RetroStyle,
     val top = WeeklyGeom.HEAD_MM; val bottom = bh - WeeklyGeom.SUM_MM
     if (style == RetroStyle.KPT) {
         val h = (bottom - top) / 3
-        RetroStyle.KPT_ROWS.forEachIndexed { i, (k, word) ->
+        RetroStyle.KPT_ROWS.forEachIndexed { i, (k, _) ->
             val y = top + i * h
             if (i > 0) hLine(y, 1f, bw - 1f, ppm)
             text(k, 1.5f, y + 3.4f, ppm, 2.8f, SOFT, bold = true)
-            text(word, 4.5f, y + 3.4f, ppm, 2.2f, SOFT)
         }
     }
     hLine(bottom, 0f, bw, ppm, 0.3f)
