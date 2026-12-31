@@ -1,5 +1,6 @@
 package app.paperdiary.data
 
+import app.paperdiary.core.MonthBars
 import androidx.room.withTransaction
 import app.paperdiary.core.binder.weekStartFromMeta
 import app.paperdiary.core.db.Schema
@@ -25,6 +26,14 @@ class MetaPrefs(private val db: () -> AppDatabase) {
     private val _retroStyle = MutableStateFlow(RetroStyle.FREE)
     val retroStyle: StateFlow<RetroStyle> = _retroStyle.asStateFlow()
 
+    private val _monthBars = MutableStateFlow(false)
+    val monthBars = _monthBars.asStateFlow()
+    suspend fun setMonthBars(enabled: Boolean) {
+        if (_monthBars.value == enabled) return
+        put(MonthBars.KEY, MonthBars.encode(enabled))
+        _monthBars.value = enabled
+    }
+
     private val _openToday = MutableStateFlow(true)
     val openToday = _openToday.asStateFlow()
     suspend fun setOpenToday(enabled: Boolean) {
@@ -35,6 +44,7 @@ class MetaPrefs(private val db: () -> AppDatabase) {
     /** 앱이 시작할 때 한 번 */
     suspend fun load() {
         val dao = db().dao()
+        _monthBars.value = MonthBars.enabled(dao.metaValue(MonthBars.KEY))
         _openToday.value = dao.metaValue("open_today") != 0L
         _weekStart.value = weekStartFromMeta(dao.metaValue(Schema.META_WEEK_START))
         _retroStyle.value = RetroStyle.fromMeta(dao.metaValue(Schema.META_RETRO_STYLE))

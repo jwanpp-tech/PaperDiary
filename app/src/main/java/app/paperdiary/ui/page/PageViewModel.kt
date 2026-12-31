@@ -144,6 +144,7 @@ class PageViewModel(private val g: AppGraph, val pageId: String) : ViewModel() {
     val widgets: StateFlow<List<WidgetEntity>> = repo.widgets(pageId).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val items: StateFlow<List<FreeItemEntity>> = repo.items(pageId).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val weekStart: StateFlow<DayOfWeek> = g.meta.weekStart               // DESIGN.md §6-4
+    val monthBars = g.meta.monthBars
     val retroStyle: StateFlow<RetroStyle> = g.meta.retroStyle            // DESIGN.md §6-2
     fun setRetroStyle(s: RetroStyle) = viewModelScope.launch { g.meta.setRetroStyle(s) }
 

@@ -93,6 +93,7 @@ fun PageScreen(pageId: String, leaf: Leaf, active: Boolean, onTurn: (Int) -> Uni
     val events by vm.events.collectAsState()
     val weekStart by vm.weekStart.collectAsState()
     val weeks by vm.weeks.collectAsState()
+    val monthBars by vm.monthBars.collectAsState()
     val retroStyle by vm.retroStyle.collectAsState()
     var expense by remember { mutableStateOf<TapResult.Expense?>(null) }
     expense?.row?.let { row ->
@@ -167,7 +168,7 @@ fun PageScreen(pageId: String, leaf: Leaf, active: Boolean, onTurn: (Int) -> Uni
                     .size(with(density) { (b.width * ppm).toDp() }, with(density) { (b.height * ppm).toDp() })
                     .graphicsLayer { rotationZ = w.angle }
             ) {
-                drawWidget(w, ppm, WidgetLook(pageDate, events, calendarAllowed, photo, pomodoro[w.id], now, weekStart, weeks, retroStyle))
+                drawWidget(w, ppm, WidgetLook(pageDate, events, calendarAllowed, photo, pomodoro[w.id], now, weekStart, weeks, retroStyle, monthBars))
                 if (selection == Sel.Widget(w.id)) drawRect(PaperColors.Accent, style = Stroke(2f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f))))
             }
         }

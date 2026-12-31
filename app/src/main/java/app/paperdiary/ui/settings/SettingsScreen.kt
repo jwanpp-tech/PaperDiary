@@ -57,6 +57,7 @@ fun SettingsScreen(onBack: () -> Unit) {
     var confirm by remember { mutableStateOf<Manifest?>(null) }
     var autos by remember { mutableStateOf(g.backup.autoBackups()) }
     val trashed by g.binder.trashed().collectAsState(emptyList())
+    val monthBars by g.meta.monthBars.collectAsState()
     val openToday by g.meta.openToday.collectAsState()
     val retroStyle by g.meta.retroStyle.collectAsState()
 
@@ -113,6 +114,10 @@ fun SettingsScreen(onBack: () -> Unit) {
                     if (retroStyle == s) Button({}) { Text(s.label) }
                     else OutlinedButton({ scope.launch { g.meta.setRetroStyle(s) } }) { Text(s.label) }
                 }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("먼슬리 일정을 가로 바로 연결", Modifier.weight(1f))
+                Switch(monthBars, { scope.launch { g.meta.setMonthBars(it) } })
             }
             Text("앱 열 때 오늘 속지로 이동")
             Switch(openToday, { scope.launch { g.meta.setOpenToday(it) } })

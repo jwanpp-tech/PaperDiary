@@ -33,6 +33,25 @@ class MigrationTest {
     }
     private fun one(sql: String) = q(sql).single().single()
 
+    @Test fun monthBarsSurvivesV10Snapshot() {
+        v(10)
+        assertEquals(false, MonthBars.enabled(null))
+        assertEquals(0L, MonthBars.encode(false))
+        t.exec("INSERT INTO MetaEntity(key,value) VALUES ('${MonthBars.KEY}', ${MonthBars.encode(true)})")
+        val file = java.nio.file.Files.createTempFile("month-bars", ".db")
+        try {
+            t.exec("VACUUM INTO '${file.toString().replace("'", "''")}'")
+            DriverManager.getConnection("jdbc:sqlite:$file").use { copy ->
+                copy.createStatement().use { st ->
+                    st.executeQuery("SELECT value FROM MetaEntity WHERE key='month_bars'").use { rs ->
+                        assertTrue(rs.next())
+                        assertTrue(MonthBars.enabled(rs.getLong(1)))
+                    }
+                }
+            }
+        } finally { java.nio.file.Files.deleteIfExists(file) }
+    }
+
     data class Col(val type: String, val notNull: Boolean, val pk: Int, val dflt: String?)
 
     private fun cols(conn: Connection, table: String): Map<String, Col> = conn.createStatement().use { st ->

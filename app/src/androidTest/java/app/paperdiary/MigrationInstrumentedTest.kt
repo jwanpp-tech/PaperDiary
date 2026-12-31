@@ -70,6 +70,25 @@ class MigrationInstrumentedTest {
         } finally { db.close() }
     }
 
+    @Test fun monthBarsSavesAndSignalsBackup() = runBlocking {
+        val db = AppDatabase.build(ctx, name)
+        try {
+            val prefs = app.paperdiary.data.MetaPrefs { db }
+            prefs.load()
+            assertEquals(false, prefs.monthBars.value)
+            val before = db.dao().changeSeq()!!
+            prefs.setMonthBars(true)
+            prefs.setMonthBars(true)
+            assertEquals(before + 1, db.dao().changeSeq())
+            val loaded = app.paperdiary.data.MetaPrefs { db }
+            loaded.load()
+            assertEquals(true, loaded.monthBars.value)
+            loaded.setMonthBars(false)
+            assertEquals(0L, db.dao().metaValue("month_bars"))
+            assertEquals(before + 2, db.dao().changeSeq())
+        } finally { db.close() }
+    }
+
     @Test fun fresh_install_has_change_seq() = runBlocking {
         val db = AppDatabase.build(ctx, name)
         try { assertEquals(0L, db.dao().changeSeq()) } finally { db.close() }

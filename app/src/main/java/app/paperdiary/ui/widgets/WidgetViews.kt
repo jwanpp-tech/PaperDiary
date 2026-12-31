@@ -30,6 +30,7 @@ import app.paperdiary.ui.page.WidgetGeom
 import app.paperdiary.ui.theme.PaperColors
 import app.paperdiary.ui.theme.PaperTypeface
 import kotlinx.serialization.json.Json
+import app.paperdiary.core.MonthBars
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
@@ -51,6 +52,7 @@ class WidgetLook(
     val weekStart: DayOfWeek = DayOfWeek.MONDAY,               // DESIGN.md §6-4 week_start
     val weeks: Map<LocalDate, WeekData> = emptyMap(),          // v10 위클리 블록 내용 (주 첫날 → 한 주 치)
     val retroStyle: RetroStyle = RetroStyle.FREE,              // §6-2 retro_style
+    val monthBars: Boolean = false,
 )
 
 /** 위젯 로컬 좌표(mm)로 그려요. (0,0) = 회전 전 상자 왼쪽 위. 회전은 바깥 graphicsLayer가 해요 */
@@ -83,7 +85,7 @@ fun DrawScope.drawWidget(w: WidgetEntity, ppm: Float, look: WidgetLook) {
                 }
             }
         }
-        WidgetType.MONTH_CAL -> monthGrid(w.calendarDate(look.pageDate) ?: return, bw, bh, ppm, look.events, big = true, look.weekStart)
+        WidgetType.MONTH_CAL -> monthGrid(w.calendarDate(look.pageDate) ?: return, bw, bh, ppm, look.events, big = true, look.weekStart, look.monthBars)
         WidgetType.MINI_CAL -> { frame(bw, bh, ppm); monthGrid(look.pageDate ?: LocalDate.now(), bw, bh, ppm, emptyList(), big = false, look.weekStart) }
         WidgetType.DAY_TIMELINE -> {
             val d = w.calendarDate(look.pageDate) ?: return
@@ -162,11 +164,12 @@ private fun DrawScope.eventChip(ev: CalEvent, x: Float, y: Float, w: Float, ppm:
     text(t, x + 0.8f, y + 2.6f, ppm, 2.5f, PaperColors.Body, maxWidthMm = w - 1.6f)
 }
 
-private fun DrawScope.monthGrid(any: LocalDate, bw: Float, bh: Float, ppm: Float, events: List<CalEvent>, big: Boolean, weekStart: DayOfWeek) {
+private fun DrawScope.monthGrid(any: LocalDate, bw: Float, bh: Float, ppm: Float, events: List<CalEvent>, big: Boolean, weekStart: DayOfWeek, bars: Boolean = false) {
     val ym = YearMonth.from(any)
     val first = weekStartOf(ym.atDay(1), weekStart)
     val head = if (big) 7f else 5f
     val cw = bw / 7f; val ch = (bh - head) / 6f
+    val rows = ((ch - 4f) / 3.6f).toInt().coerceAtLeast(0)
     text("${ym.monthValue}월", 1.5f, head - 1.5f, ppm, if (big) 4.2f else 3f, PaperColors.Ink, bold = true)
     for (r in 0 until 6) for (c in 0 until 7) {
         val d = first.plusDays((r * 7 + c).toLong())
@@ -174,8 +177,15 @@ private fun DrawScope.monthGrid(any: LocalDate, bw: Float, bh: Float, ppm: Float
         if (big) drawRect(LINE, Offset(x * ppm, y * ppm), Size(cw * ppm, ch * ppm), style = Stroke(0.2f * ppm))
         val col = when { d.month != ym.month -> LINE; d.dayOfWeek == DayOfWeek.SUNDAY -> PaperColors.Sunday; else -> PaperColors.Body }
         text("${d.dayOfMonth}", x + 0.8f, y + (if (big) 3.2f else ch * 0.75f), ppm, if (big) 2.8f else (ch * 0.55f).coerceAtMost(2.6f), col)
-        if (big && d.month == ym.month) eventsOn(events, d).take(((ch - 4f) / 3.6f).toInt().coerceAtLeast(0)).forEachIndexed { j, ev ->
+        if (big && !bars && d.month == ym.month) eventsOn(events, d).take(rows).forEachIndexed { j, ev ->
             eventChip(ev, x + 0.4f, y + 4f + j * 3.6f, cw - 0.8f, ppm)
+        }
+    }
+    if (big && bars) {
+        val segments = MonthBars.layout(ym, first, rows, events.map { it.start to it.end })
+        for (bar in segments) {
+            eventChip(events[bar.index], bar.column * cw + 0.4f,
+                head + bar.week * ch + 4f + bar.lane * 3.6f, bar.span * cw - 0.8f, ppm)
         }
     }
 }
