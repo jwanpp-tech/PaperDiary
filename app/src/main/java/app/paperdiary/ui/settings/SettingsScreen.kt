@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.verticalScroll
@@ -172,6 +174,8 @@ fun SettingsScreen(onBack: () -> Unit) {
                     TextButton({ scope.launch { g.binder.untrash(p.id) } }) { Text("되살리기") }
                 }
             }
+            // 삼성 고정 작업 표시줄은 내비게이션 인셋으로 안 잡혀서 맨 아래 줄을 가려요
+            Spacer(Modifier.height(96.dp))
         }
     }
 
