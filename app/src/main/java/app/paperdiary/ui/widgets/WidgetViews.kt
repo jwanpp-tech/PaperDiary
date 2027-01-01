@@ -7,6 +7,8 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import app.paperdiary.core.geom.Grid
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
@@ -57,6 +59,15 @@ class WidgetLook(
 
 /** 위젯 로컬 좌표(mm)로 그려요. (0,0) = 회전 전 상자 왼쪽 위. 회전은 바깥 graphicsLayer가 해요 */
 fun DrawScope.drawWidget(w: WidgetEntity, ppm: Float, look: WidgetLook) {
+    val b = w.box()
+    val pad = Grid.INSET_MM * ppm
+    clipRect(pad, pad, b.width * ppm - pad, b.height * ppm - pad) {
+        drawContents(w, ppm, look)
+    }
+    if (w.type.isPhoto || w.type.isCalendar && look.calendarAllowed) frame(b.width, b.height, ppm)
+}
+
+private fun DrawScope.drawContents(w: WidgetEntity, ppm: Float, look: WidgetLook) {
     val bw = w.box().width; val bh = w.box().height
     fun px(mm: Float) = mm * ppm
     when {
@@ -152,8 +163,9 @@ fun DrawScope.drawWidget(w: WidgetEntity, ppm: Float, look: WidgetLook) {
 }
 
 internal fun DrawScope.frame(bw: Float, bh: Float, ppm: Float, fill: Color? = null) {
-    fill?.let { drawRoundRect(it, Offset.Zero, Size(bw * ppm, bh * ppm), CornerRadius(1.5f * ppm)) }
-    drawRoundRect(LINE, Offset.Zero, Size(bw * ppm, bh * ppm), CornerRadius(1.5f * ppm), style = Stroke(0.3f * ppm))
+    val inset = (Grid.INSET_MM + .15f) * ppm
+    fill?.let { drawRoundRect(it, Offset(inset, inset), Size(bw * ppm - 2 * inset, bh * ppm - 2 * inset), CornerRadius(1.5f * ppm)) }
+    drawRoundRect(LINE, Offset(inset, inset), Size(bw * ppm - 2 * inset, bh * ppm - 2 * inset), CornerRadius(1.5f * ppm), style = Stroke(0.3f * ppm))
 }
 
 private fun eventsOn(events: List<CalEvent>, d: LocalDate) = events.filter { !it.start.toLocalDate().isAfter(d) && it.end.toLocalDate().let { e -> e.isAfter(d) || (e == d && !it.allDay) } }

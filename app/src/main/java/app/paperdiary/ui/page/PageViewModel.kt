@@ -214,8 +214,10 @@ class PageViewModel(private val g: AppGraph, val pageId: String) : ViewModel() {
     private fun toLocal(owner: String?): (Pt) -> Pt = widget(owner)?.frame()?.let { f -> { p: Pt -> f.pageToLocal(p) } } ?: { it }
 
     /** 묶음 가운데가 들어간 위젯(위에 있는 것부터)이 새 주인, 없으면 속지 (#198) */
+    private fun WidgetEntity.contentHit(p: Pt) = Grid.insideWidget(frame().pageToLocal(p), box().width, box().height)
+
     private fun ownerAt(c: Pt): String? =
-        widgets.value.filter { !it.locked }.sortedByDescending { it.z }.firstOrNull { it.frame().hit(c) }?.id
+        widgets.value.filter { !it.locked }.sortedByDescending { it.z }.firstOrNull { it.contentHit(c) }?.id
 
     private fun StrokeEntity.mapped(f: (Pt) -> Pt, sizeScale: Float = 1f, page: String = pageId, owner: String? = ownerId, newId: Boolean = false) =
         copy(
@@ -567,7 +569,7 @@ class PageViewModel(private val g: AppGraph, val pageId: String) : ViewModel() {
 
     // ── 손가락 톡·길게 누르기 ──
     fun hitItem(p: Pt) = items.value.sortedByDescending { it.z }.firstOrNull { it.frame().hit(p) }
-    fun hitWidget(p: Pt) = widgets.value.sortedByDescending { it.z }.firstOrNull { it.frame().hit(p) }
+    fun hitWidget(p: Pt) = widgets.value.sortedByDescending { it.z }.firstOrNull { it.contentHit(p) }
 
     fun tap(p: Pt, calendarAllowed: Boolean): TapResult {
         if (tool.value == Tool.SELECT) {

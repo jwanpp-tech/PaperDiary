@@ -56,9 +56,24 @@ class WeeklyRulesTest {
     @Test fun column_widths_are_normalized_to_100() {   // §3-2 합 101% → 100%
         assertEquals(1f, WeeklyLayout.COLS.sum(), 1e-5f)
         val e = WeeklyLayout.edges(132f)
-        assertEquals(6, e.size); assertEquals(0f, e.first(), 0f); assertEquals(132f, e.last(), 1e-3f)
+        assertEquals(5, e.size); assertEquals(0f, e.first(), 0f); assertEquals(132f, e.last(), 1e-3f)
         assertEquals(64f / 101f, WeeklyLayout.WRITING_SHARE, 1e-5f)
         assertEquals(7, WeeklyLayout.LEFT_DAYS.count() + WeeklyLayout.RIGHT_DAYS.count())   // 좌 3일 · 우 4일
+    }
+
+    @Test fun mergedWritingKeepsOldExpenseBoundsAndAmounts() {
+        val grid = app.paperdiary.core.geom.Grid
+        val width = grid.box(0, 0, 4, 4).width
+        val old = listOf(9f, 38f, 26f, 11f, 17f).runningFold(0f) { x, n -> x + n / 101f * width }
+        val edges = WeeklyLayout.edges(width)
+        assertEquals(listOf(old[0], old[1], old[3], old[4], old[5]), edges)
+        assertEquals(listOf("날짜", "일정 · 할 일", "식단", "지출"), WeeklyLayout.LABELS)
+        val stored = listOf(old[3] + 1 to 900L, old[4] to 3500L, width - 1 to 7000L)
+        val amounts = stored.filter { (x, _) ->
+            grid.insideWidget(app.paperdiary.core.geom.Pt(x, 10f), width, 120f) && x >= edges[WeeklyLayout.SPEND]
+        }.map { it.second to CONFIRMED }
+        assertEquals(10500L, ExpenseSummary.of(amounts).total)
+        assertFalse(grid.insideWidget(app.paperdiary.core.geom.Pt(width - .2f, 10f), width, 120f))
     }
 
     @Test fun retro_style_defaults_to_free() {

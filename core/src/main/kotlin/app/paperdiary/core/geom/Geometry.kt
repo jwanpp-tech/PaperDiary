@@ -82,6 +82,10 @@ data class Frame(val box: Box, val angleDeg: Float = 0f) {
 
 /** 위젯 칸 (A5에 4 × 6칸, 바깥 여백 8mm) */
 object Grid {
+    const val INSET_MM = 0.7f
+    fun insideWidget(p: Pt, width: Float, height: Float) =
+        p.x in INSET_MM..(width - INSET_MM) && p.y in INSET_MM..(height - INSET_MM)
+
     const val COLS = 4
     const val ROWS = 6
     const val MARGIN = 8f

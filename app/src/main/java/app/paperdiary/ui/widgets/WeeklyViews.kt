@@ -88,7 +88,7 @@ private fun DrawScope.textRight(s: String, xMm: Float, yMm: Float, ppm: Float, s
     c.nativeCanvas.drawText(s, xMm * ppm - p.measureText(s), yMm * ppm, p)
 }
 
-/** §3 날짜 줄: 날짜 | 일정·할 일 | 자유 필기 | 식단 | 지출. 칸 폭은 §3-2 정규화 값 */
+/** §3 날짜 줄: 날짜 | 일정 · 할 일 | 식단 | 지출. 칸 폭은 §3-2 정규화 값 */
 private fun DrawScope.weekRows(w: WidgetEntity, bw: Float, bh: Float, ppm: Float, start: LocalDate?, data: WeekData?) {
     val head = WeeklyGeom.HEAD_MM
     val x = WeeklyLayout.edges(bw)
