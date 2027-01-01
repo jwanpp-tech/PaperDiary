@@ -67,7 +67,7 @@ class WeeklyRulesTest {
         val old = listOf(9f, 38f, 26f, 11f, 17f).runningFold(0f) { x, n -> x + n / 101f * width }
         val edges = WeeklyLayout.edges(width)
         assertEquals(listOf(old[0], old[1], old[3], old[4], old[5]), edges)
-        assertEquals(listOf("날짜", "일정 · 할 일", "식단", "지출"), WeeklyLayout.LABELS)
+        assertEquals(listOf("날짜", "일정 · 할 일", "지출", "금액"), WeeklyLayout.LABELS)
         val stored = listOf(old[3] + 1 to 900L, old[4] to 3500L, width - 1 to 7000L)
         val amounts = stored.filter { (x, _) ->
             grid.insideWidget(app.paperdiary.core.geom.Pt(x, 10f), width, 120f) && x >= edges[WeeklyLayout.SPEND]

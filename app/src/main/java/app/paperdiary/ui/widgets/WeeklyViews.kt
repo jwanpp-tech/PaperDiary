@@ -30,7 +30,7 @@ import java.time.LocalDate
  * 그리기와 톡 판정은 WeeklyGeom 값을 같이 써요.
  */
 object WeeklyGeom {
-    const val HEAD_MM = 5f                     // 블록 제목·칸 이름 줄
+    const val HEAD_MM = 6.5f                   // 블록 제목·칸 이름 줄 (테두리 1.5mm 안쪽에서 위아래 가운데)
     const val ROW_MM = 8f                      // 체크리스트·위시 한 줄
     const val MARK_MM = 7f                     // 줄 왼쪽 표시 칸 (체크·○✕△)
     const val SUM_MM = 9f                      // 회고 밑 주간 합계 두 줄 (§3-5 TBD-2: 높이는 실기기에서 조정)
@@ -92,12 +92,15 @@ private fun DrawScope.textRight(s: String, xMm: Float, yMm: Float, ppm: Float, s
 private fun DrawScope.weekRows(w: WidgetEntity, bw: Float, bh: Float, ppm: Float, start: LocalDate?, data: WeekData?) {
     val head = WeeklyGeom.HEAD_MM
     val x = WeeklyLayout.edges(bw)
+    val base = headBaseline(2.2f)
     WeeklyLayout.LABELS.forEachIndexed { i, label ->
+        if (i == WeeklyLayout.SPEND) { textRight(label, bw - PAD_MM, base, ppm, 2.2f, SOFT); return@forEachIndexed }
         val lx = if (i == 0) PAD_MM else x[i] + 1.2f
-        text(label, lx, head - 1.1f, ppm, 2.2f, SOFT, maxWidthMm = x[i + 1] - lx - (if (i == WeeklyLayout.LABELS.lastIndex) PAD_MM else 1.2f))
+        text(label, lx, base, ppm, 2.2f, SOFT, maxWidthMm = x[i + 1] - lx - 1.2f)
     }
     hLine(head, 0f, bw, ppm, 0.3f)
-    for (i in 1 until x.lastIndex) vLine(x[i], 0f, bh, ppm)
+    // 지출 = 왼쪽 항목 | 오른쪽 금액. 둘 사이 선은 머리줄 밑에서만 (머리줄은 '지출' 한 칸처럼)
+    for (i in 1 until x.lastIndex) vLine(x[i], if (i == WeeklyLayout.SPEND) head else 0f, bh, ppm)
     val days = WeeklyGeom.days(w.type)
     val rowH = (bh - head) / days.count()
     days.forEachIndexed { r, k ->
@@ -109,7 +112,7 @@ private fun DrawScope.weekRows(w: WidgetEntity, bw: Float, bh: Float, ppm: Float
         text(dow(d), PAD_MM, top + 9.2f, ppm, 2.6f, if (red) PaperColors.Sunday else SOFT)
         var guide = WeeklyGeom.ROW_MM
         while (guide + 4f < rowH) {
-            hLine(top + guide, x[WeeklyLayout.SPEND], bw, ppm)
+            hLine(top + guide, x[WeeklyLayout.ITEM], bw, ppm)
             guide += WeeklyGeom.ROW_MM
         }
         data?.let { spendCell(it, d, x[WeeklyLayout.SPEND], x[WeeklyLayout.SPEND + 1], top, ppm) }
@@ -136,9 +139,12 @@ private fun DrawScope.spendCell(data: WeekData, d: LocalDate, x0: Float, x1: Flo
     }
 }
 
+/** 머리줄 글씨 밑줄 위치: 테두리 안쪽(EDGE_MM)부터 HEAD_MM까지의 가운데에 글씨 몸통이 오게 */
+private fun headBaseline(sizeMm: Float) = (EDGE_MM + WeeklyGeom.HEAD_MM) / 2 + sizeMm * 0.36f
+
 private fun DrawScope.blockTitle(title: String, ppm: Float, bw: Float, note: String? = null) {
-    text(title, PAD_MM, WeeklyGeom.HEAD_MM - 1.0f, ppm, 2.6f, PaperColors.Ink, bold = true)
-    note?.let { textRight(it, bw - PAD_MM, WeeklyGeom.HEAD_MM - 1.0f, ppm, 2.0f, SOFT) }
+    text(title, PAD_MM, headBaseline(2.6f), ppm, 2.6f, PaperColors.Ink, bold = true)
+    note?.let { textRight(it, bw - PAD_MM, headBaseline(2.0f), ppm, 2.0f, SOFT) }
     hLine(WeeklyGeom.HEAD_MM, 0f, bw, ppm, 0.3f)
 }
 
@@ -170,10 +176,10 @@ private fun DrawScope.wishlist(w: WidgetEntity, bw: Float, ppm: Float, data: Wee
 /** §6-2 해빗 (M, 최대 5줄). 머리줄 요일은 주 시작 요일부터. 이름 칸 톡 = 해빗 고치기 */
 private fun DrawScope.habits(w: WidgetEntity, bw: Float, ppm: Float, start: LocalDate?, data: WeekData?) {
     val g = WeeklyGeom.habitGrid(w)
-    text("해빗", PAD_MM, WeeklyGeom.HEAD_MM - 1.0f, ppm, 2.6f, PaperColors.Ink, bold = true)
+    text("해빗", PAD_MM, headBaseline(2.6f), ppm, 2.6f, PaperColors.Ink, bold = true)
     if (start != null) repeat(7) { c ->
         val d = start.plusDays(c.toLong())
-        text(dow(d), g.nameW + g.cell * c + g.cell * 0.3f, WeeklyGeom.HEAD_MM - 1.0f, ppm, 2.2f, if (d.dayOfWeek == DayOfWeek.SUNDAY) PaperColors.Sunday else SOFT)
+        text(dow(d), g.nameW + g.cell * c + g.cell * 0.3f, headBaseline(2.2f), ppm, 2.2f, if (d.dayOfWeek == DayOfWeek.SUNDAY) PaperColors.Sunday else SOFT)
     }
     hLine(WeeklyGeom.HEAD_MM, 0f, bw, ppm, 0.3f)
     val habits = data?.habits.orEmpty()

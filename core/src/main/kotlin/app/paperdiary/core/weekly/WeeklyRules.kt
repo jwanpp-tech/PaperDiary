@@ -21,8 +21,9 @@ object WeeklyLayout {
     private val original = listOf(9f, 38f, 26f, 11f, 17f)
     val RAW = listOf(9f, 64f, 11f, 17f)
     val COLS: List<Float> = RAW.map { it / RAW.sum() }
-    val LABELS = listOf("날짜", "일정 · 할 일", "식단", "지출")
-    const val DATE = 0; const val PLAN = 1; const val MEAL = 2; const val SPEND = 3
+    /** 예전 식단 자리는 지출 항목, 예전 지출 자리는 금액 (금액 인식 범위는 그대로) */
+    val LABELS = listOf("날짜", "일정 · 할 일", "지출", "금액")
+    const val DATE = 0; const val PLAN = 1; const val ITEM = 2; const val SPEND = 3
 
     /** 좌 3일 · 우 4일 */
     val LEFT_DAYS = 0..2
