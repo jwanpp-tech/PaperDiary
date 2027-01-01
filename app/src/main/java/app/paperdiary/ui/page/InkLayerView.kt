@@ -52,8 +52,9 @@ class InkLayerView(ctx: Context, var cb: Callbacks) : FrameLayout(ctx) {
         fun gestureEnd()
         /** 고른 위젯·스티커 위에서 시작한 손가락 끌기면 true */
         fun selectDragStart(p: Pt): Boolean
-        fun selectDrag(d: Pt)
-        fun selectDragEnd(d: Pt)
+        /** [wx], [wy] = 손가락의 창 좌표 px (다른 속지에 놓기, #259) */
+        fun selectDrag(d: Pt, wx: Float, wy: Float)
+        fun selectDragEnd(d: Pt, wx: Float, wy: Float)
     }
 
     private enum class Mode { NONE, DRAW, ERASE, LOOP, MOVE_SEL, SCALE_SEL, FINGER }
@@ -101,7 +102,8 @@ class InkLayerView(ctx: Context, var cb: Callbacks) : FrameLayout(ctx) {
         override fun onScroll(e1: MotionEvent?, e2: MotionEvent, dx: Float, dy: Float): Boolean {
             if (scale.isInProgress) return true
             if (selDragging) {
-                val k = cb.mmPerPx(); selDelta = Pt(selDelta.x - dx * k, selDelta.y - dy * k); cb.selectDrag(selDelta)
+                val k = cb.mmPerPx(); selDelta = Pt(selDelta.x - dx * k, selDelta.y - dy * k)
+                val (wx, wy) = inWindow(e2); cb.selectDrag(selDelta, wx, wy)
             } else if (!multiTouch) {
                 val x = e2.rawX
                 val y = e2.rawY
@@ -115,6 +117,9 @@ class InkLayerView(ctx: Context, var cb: Callbacks) : FrameLayout(ctx) {
     })
 
     override fun onInterceptTouchEvent(ev: MotionEvent) = true
+
+    private val loc = IntArray(2)
+    private fun inWindow(e: MotionEvent): Pair<Float, Float> { getLocationInWindow(loc); return (e.x + loc[0]) to (e.y + loc[1]) }
 
     private fun isPen(e: MotionEvent, i: Int = e.actionIndex): Boolean {
         val t = e.getToolType(i)
@@ -148,7 +153,10 @@ class InkLayerView(ctx: Context, var cb: Callbacks) : FrameLayout(ctx) {
         if (e.pointerCount > 1) multiTouch = true
         scale.onTouchEvent(e); gestures.onTouchEvent(e)
         if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) {
-            if (selDragging) cb.selectDragEnd(if (e.actionMasked == MotionEvent.ACTION_CANCEL) Pt(0f, 0f) else selDelta)
+            if (selDragging) {
+                val (wx, wy) = inWindow(e)
+                if (e.actionMasked == MotionEvent.ACTION_CANCEL) cb.selectDragEnd(Pt(0f, 0f), -1f, -1f) else cb.selectDragEnd(selDelta, wx, wy)
+            }
             selDragging = false
             cb.gestureEnd(); mode = Mode.NONE
         }

@@ -463,7 +463,7 @@ class PageViewModel(private val g: AppGraph, val pageId: String) : ViewModel() {
 
     /** 끌어 놓으면 가장 가까운 칸으로. 위젯 글씨는 로컬 좌표라 저절로 따라와요 */
     fun moveWidgetTo(id: String, diary: app.paperdiary.data.db.DiaryEntity,
-                     leaf: app.paperdiary.core.binder.Leaf, destination: PageViewModel) = viewModelScope.launch {
+                     leaf: app.paperdiary.core.binder.Leaf, destination: PageViewModel, at: Pt? = null) = viewModelScope.launch {
         val target = g.binder.open(diary, leaf, rememberPage = false)
         if (target == pageId || target != destination.pageId) return@launch
         repo.locked {
@@ -471,7 +471,8 @@ class PageViewModel(private val g: AppGraph, val pageId: String) : ViewModel() {
             val dst = repo.dao.page(target) ?: return@locked
             if (src.diaryId != dst.diaryId || src.trashedAt != null || dst.trashedAt != null) return@locked
             val w = repo.widgetsOf(pageId).firstOrNull { it.id == id && !it.locked } ?: return@locked
-            val spot = w.cells().onOtherPage(repo.widgetsOf(target).map { it.cells() })
+            val occupied = repo.widgetsOf(target).map { it.cells() }
+            val spot = at?.let { w.cells().covering(it, occupied) } ?: w.cells().onOtherPage(occupied)   // 끌어 놓았으면 놓은 자리 먼저
             if (spot == null) {
                 toast.tryEmit("빈 칸이 없어요")
                 return@locked

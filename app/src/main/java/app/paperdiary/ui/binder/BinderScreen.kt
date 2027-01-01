@@ -103,6 +103,7 @@ import app.paperdiary.data.db.DiaryEntity
 import app.paperdiary.graph
 import app.paperdiary.ui.page.ActivePage
 import app.paperdiary.ui.page.PageScreen
+import app.paperdiary.ui.page.widgetDropTarget
 import app.paperdiary.ui.page.Toolbar
 import app.paperdiary.ui.theme.PaperColors
 import app.paperdiary.ui.theme.PaperShapes
@@ -532,9 +533,11 @@ private fun PageIndex(spine: List<Leaf>, shown: Set<Int>, modifier: Modifier, hi
         entries.forEachIndexed { n, i ->
             val on = i in currentEntries
             val leaf = spine[i]
+            val dropHere = app.paperdiary.ui.page.WidgetDrop.hover == leaf.key        // 위젯을 끌어 이 탭 위에 (#259)
             Box(
-                Modifier.width(if (on) 96.dp else 78.dp).height(44.dp).clip(PaperShapes.Tab)
-                    .background(if (on) PaperColors.Accent else PaperColors.Paper).border(1.dp, if (on) PaperColors.Accent else PaperColors.Line, PaperShapes.Tab)
+                Modifier.widgetDropTarget(leaf.key).width(if (on || dropHere) 96.dp else 78.dp).height(44.dp).clip(PaperShapes.Tab)
+                    .background(if (on) PaperColors.Accent else PaperColors.Paper)
+                    .border(if (dropHere) 3.dp else 1.dp, if (on || dropHere) PaperColors.Accent else PaperColors.Line, PaperShapes.Tab)
                     .combinedClickable(onClick = { onJump(i) }, onLongClick = { onHold(leaf) }).padding(start = 10.dp, end = 8.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {

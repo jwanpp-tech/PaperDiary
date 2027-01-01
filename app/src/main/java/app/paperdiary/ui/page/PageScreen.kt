@@ -117,13 +117,17 @@ fun PageScreen(pageId: String, leaf: Leaf, active: Boolean, panSpread: (Float, F
     var loop by remember { mutableStateOf<List<Pt>>(emptyList()) }
     var moving by remember(vm) { mutableStateOf<String?>(null) }
     var chosen by remember(vm) { mutableStateOf<Leaf?>(null) }
+    var dropKey by remember(vm) { mutableStateOf<String?>(null) }      // 끌어 놓은 속지 (#259)
+    var dropAt by remember(vm) { mutableStateOf<Pt?>(null) }
     moving?.let { widgetId ->
         page?.diaryId?.let { book ->
             val state by remember(book) { g.binder.spine(book) }.collectAsState(null)
             state?.let { (diary, pages) ->
                 val options = pages.filter { it.key != leaf.key }
-                val target = chosen
-                if (target == null) {
+                val target = chosen ?: dropKey?.let { k -> options.firstOrNull { it.key == k } }
+                if (target == null && dropKey != null) {
+                    LaunchedEffect(Unit) { dropKey = null; dropAt = null; moving = null }
+                } else if (target == null) {
                     AlertDialog({ moving = null }, title = { Text("다른 속지로 옮기기") },
                         text = {
                             if (options.isEmpty()) Text("옮길 다른 속지가 없어요")
@@ -140,8 +144,10 @@ fun PageScreen(pageId: String, leaf: Leaf, active: Boolean, panSpread: (Float, F
                     val targetId = g.binder.pageIdOf(diary, target)
                     val dest = viewModel<PageViewModel>(key = targetId) { PageViewModel(g, targetId) }
                     LaunchedEffect(widgetId, targetId) {
-                        vm.moveWidgetTo(widgetId, diary, target, dest)
+                        vm.moveWidgetTo(widgetId, diary, target, dest, dropAt)
                         chosen = null
+                        dropKey = null
+                        dropAt = null
                         moving = null
                     }
                 }
@@ -179,7 +185,8 @@ fun PageScreen(pageId: String, leaf: Leaf, active: Boolean, panSpread: (Float, F
     val p = page
     val pageDate = p?.date?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
 
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    val units = rememberUpdatedState(Triple(ppm, ox, oy))
+    BoxWithConstraints(Modifier.fillMaxSize().widgetDropTarget(leaf.key) { o -> units.value.let { (s, x0, y0) -> PageUnits(s, x0, y0).mm(o.x, o.y) } }) {
         val density = LocalDensity.current
         val W = constraints.maxWidth.toFloat(); val H = constraints.maxHeight.toFloat()
         fun toScreen(m: Pt) = Offset(ox + m.x * ppm, oy + m.y * ppm)
@@ -318,11 +325,24 @@ fun PageScreen(pageId: String, leaf: Leaf, active: Boolean, panSpread: (Float, F
                     is Sel.Widget -> vm.hitWidget(p)?.id == s.id && vm.widgets.value.firstOrNull { it.id == s.id }?.locked == false
                     null -> false
                 }
-                override fun selectDrag(d: Pt) { vm.itemPreview.value = d }
-                override fun selectDragEnd(d: Pt) {
+                override fun selectDrag(d: Pt, wx: Float, wy: Float) {
+                    vm.itemPreview.value = d
+                    WidgetDrop.hover = if (vm.selection.value is Sel.Widget) WidgetDrop.find(Offset(wx, wy), leaf.key)?.key else null
+                }
+                override fun selectDragEnd(d: Pt, wx: Float, wy: Float) {
+                    WidgetDrop.hover = null
                     when (val s = vm.selection.value) {
                         is Sel.Item -> vm.moveItemBy(s.id, d)
-                        is Sel.Widget -> vm.moveWidgetBy(s.id, d)
+                        is Sel.Widget -> {
+                            val to = if (wx < 0f) null else WidgetDrop.find(Offset(wx, wy), leaf.key)
+                            if (to == null) vm.moveWidgetBy(s.id, d)
+                            else {                                       // 옆 속지·인덱스 탭에 놓음 → 그 속지로
+                                vm.itemPreview.value = null
+                                dropAt = to.toMm?.invoke(Offset(wx, wy))
+                                dropKey = to.key
+                                moving = s.id
+                            }
+                        }
                         null -> Unit
                     }
                 }
