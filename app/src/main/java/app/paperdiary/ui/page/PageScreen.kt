@@ -348,7 +348,7 @@ fun PageScreen(pageId: String, leaf: Leaf, active: Boolean, panSpread: (Float, F
 }
 
 @Composable
-private fun FreeItemView(f: FreeItemEntity, ppm: Float, ox: Float, oy: Float, drag: Pt?, selected: Boolean) {
+internal fun FreeItemView(f: FreeItemEntity, ppm: Float, ox: Float, oy: Float, drag: Pt?, selected: Boolean) {
     val density = LocalDensity.current
     val dx = drag?.x ?: 0f; val dy = drag?.y ?: 0f
     val mod = Modifier
@@ -480,6 +480,11 @@ private fun TargetMenu(
         }
         is Target.Empty -> {
             if (canPaste) MenuItem("붙이기", close) { vm.paste(t.at) }
+            WIDGET_MENU.forEach { (type, label) ->
+                MenuItem("위젯 추가 · $label", close) {
+                    vm.addWidget(type) { id -> if (type.isPhoto) onPhoto(id) }
+                }
+            }
             MenuItem("글상자 넣기", close) { onText(t.at) }
             if (StrokeClipboard.clip.value != null) MenuItem("클립보드 비우기", close) { StrokeClipboard.cancel() }
         }

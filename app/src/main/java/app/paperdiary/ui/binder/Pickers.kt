@@ -55,6 +55,14 @@ import app.paperdiary.core.binder.PageKind
 import app.paperdiary.data.TemplateChoice
 import app.paperdiary.graph
 import app.paperdiary.ui.page.drawPaper
+import app.paperdiary.ui.page.rememberMedia
+import app.paperdiary.ui.widgets.drawWidget
+import app.paperdiary.ui.widgets.WidgetLook
+import app.paperdiary.data.db.WidgetEntity
+import app.paperdiary.data.db.WidgetType
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.foundation.layout.BoxWithConstraints
 import app.paperdiary.ui.theme.PaperColors
 import kotlinx.coroutines.launch
 
@@ -73,6 +81,26 @@ fun TemplatePicker(onPick: (TemplateChoice) -> Unit, onDismiss: () -> Unit) {
     val pickPdf = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         uri?.let { scope.launch { busy = true; runCatching { g.templates.importPdf(it, "PDF") }; busy = false; tab = 2 } }
     }
+    var preview by remember { mutableStateOf<TemplateChoice?>(null) }
+    preview?.let { t ->
+        Dialog({ preview = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            Column(Modifier.fillMaxSize(.94f).background(PaperColors.Desk).padding(12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(t.name, Modifier.weight(1f))
+                    TextButton({ preview = null }) { Text("뒤로") }
+                    OutlinedButton({ preview = null; onPick(t) }) { Text("이 속지 선택") }
+                }
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                    listOfNotNull(t.layout, t.second).forEach { layout ->
+                        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                            TemplatePage(t, layout)
+                        }
+                    }
+                }
+            }
+        }
+    }
     ModalBottomSheet(onDismiss) {
         TabRow(tab) {
             listOf("최근", "기본", "내 템플릿").forEachIndexed { i, t -> Tab(tab == i, { tab = i }, text = { Text(t) }) }
@@ -90,10 +118,8 @@ fun TemplatePicker(onPick: (TemplateChoice) -> Unit, onDismiss: () -> Unit) {
         LazyVerticalGrid(GridCells.Adaptive(110.dp), Modifier.heightIn(max = 480.dp).padding(12.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             items(list, key = { it.ref }) { t ->
-                Column(Modifier.clickable { onPick(t) }, horizontalAlignment = Alignment.CenterHorizontally) {
-                    Canvas(Modifier.fillMaxWidth().aspectRatio(148f / 210f).border(1.dp, PaperColors.Line).background(PaperColors.Paper)) {
-                        drawPaper(t.background, t.art, size.width / 148f, null)   // 미리보기 썸네일
-                    }
+                Column(Modifier.clickable { preview = t }, horizontalAlignment = Alignment.CenterHorizontally) {
+                    TemplatePage(t, t.layout)
                     Text(t.name, maxLines = 2)
                 }
             }
@@ -156,6 +182,34 @@ fun TocPicker(spine: List<Leaf>, exclude: String?, onPick: (index: Int, before: 
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun TemplatePage(t: TemplateChoice, layout: app.paperdiary.core.template.Layout) {
+    val art = rememberMedia(app.paperdiary.core.media.MediaRef.hashOf(t.art), 1200)
+    val today = java.time.LocalDate.now()
+    val look = WidgetLook(today, emptyList(), false, null, null, System.currentTimeMillis())
+    BoxWithConstraints(Modifier.aspectRatio(148f / 210f).border(1.dp, PaperColors.Line).background(PaperColors.Paper)) {
+        val ppm = constraints.maxWidth / 148f
+        Canvas(Modifier.fillMaxSize()) {
+            drawPaper(t.background, t.art, ppm, art)
+            layout.widgets.forEach { spec ->
+                val w = WidgetEntity("", "", WidgetType.valueOf(spec.type), spec.col, spec.row,
+                    spec.spanW, spec.spanH, payload = spec.payload)
+                val b = w.box()
+                translate(b.left * ppm, b.top * ppm) {
+                    rotate(spec.angle, androidx.compose.ui.geometry.Offset(b.width * ppm / 2, b.height * ppm / 2)) {
+                        drawWidget(w, ppm, look)
+                    }
+                }
+            }
+        }
+        layout.items.forEachIndexed { i, item ->
+            val f = app.paperdiary.data.db.FreeItemEntity(i.toString(), "", app.paperdiary.data.db.FreeKind.valueOf(item.kind),
+                item.text, item.sticker, item.x, item.y, item.w, item.h, i, item.angle, item.flip)
+            app.paperdiary.ui.page.FreeItemView(f, ppm, 0f, 0f, null, false)
         }
     }
 }
