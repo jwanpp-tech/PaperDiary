@@ -76,7 +76,7 @@ import kotlinx.coroutines.delay
 import java.time.LocalDate
 
 @Composable
-fun PageScreen(pageId: String, leaf: Leaf, active: Boolean, onTurn: (Int) -> Unit = {}, fill: Float = 0.96f) {
+fun PageScreen(pageId: String, leaf: Leaf, active: Boolean, panSpread: (Float, Float) -> Boolean, onTurn: (Int) -> Unit = {}, fill: Float = 0.96f) {
     val ctx = LocalContext.current
     val g = ctx.graph
     val vm: PageViewModel = viewModel(key = pageId) { PageViewModel(g, pageId) }
@@ -141,18 +141,12 @@ fun PageScreen(pageId: String, leaf: Leaf, active: Boolean, onTurn: (Int) -> Uni
         val density = LocalDensity.current
         val W = constraints.maxWidth.toFloat(); val H = constraints.maxHeight.toFloat()
         val fit = minOf(W / Paper.WIDTH_MM, H / Paper.HEIGHT_MM) * fill     // 바인더가 종이 크기로 자리를 주면 fill = 1
-        var zoom by remember { mutableFloatStateOf(1f) }
-        var panX by remember { mutableFloatStateOf(0f) }
-        var panY by remember { mutableFloatStateOf(0f) }
-        LaunchedEffect(p != null) {                       // 속지를 다시 열면 마지막 확대 상태 그대로
-            if (p != null) { zoom = p.lastScale; panX = p.lastOffsetX * fit; panY = p.lastOffsetY * fit }
-        }
-        val ppm = fit * zoom
-        val ox = (W - Paper.WIDTH_MM * ppm) / 2 + panX
-        val oy = (H - Paper.HEIGHT_MM * ppm) / 2 + panY
+        val ppm = fit
+        val ox = (W - Paper.WIDTH_MM * ppm) / 2
+        val oy = (H - Paper.HEIGHT_MM * ppm) / 2
         fun toScreen(m: Pt) = Offset(ox + m.x * ppm, oy + m.y * ppm)
 
-        DisposableEffect(pageId) { onDispose { vm.saveViewport(zoom, panX / fit, panY / fit) } }
+        val spreadPan = rememberUpdatedState(panSpread)
 
         // 1. 종이 + 배경 그림
         val artBmp = rememberMedia(MediaRef.hashOf(p?.art), (Paper.WIDTH_MM * ppm).toInt())
@@ -216,7 +210,7 @@ fun PageScreen(pageId: String, leaf: Leaf, active: Boolean, onTurn: (Int) -> Uni
                 override val penKind get() = vm.penKind.value
                 override val penColor get() = vm.pen.drawColor
                 override val penSizeMm get() = vm.pen.sizeMm
-                override fun screenToMm(x: Float, y: Float) = st.value.let { (s, ox0, oy0) -> Pt((x - ox0) / s, (y - oy0) / s) }
+                override fun screenToMm(x: Float, y: Float) = st.value.let { (s, ox0, oy0) -> app.paperdiary.core.geom.PageUnits(s, ox0, oy0).mm(x, y) }
                 override fun screenToWorld() = st.value.let { (s, ox0, oy0) -> Matrix().apply { postTranslate(-ox0, -oy0); postScale(1 / s, 1 / s) } }
                 override fun mmPerPx() = 1 / st.value.first
                 override fun onInkFinished(stroke: androidx.ink.strokes.Stroke, kind: PenKind, color: Int, sizeMm: Float, done: () -> Unit) {
@@ -254,16 +248,9 @@ fun PageScreen(pageId: String, leaf: Leaf, active: Boolean, onTurn: (Int) -> Uni
                 }
                 override fun longPress(p: Pt, screenX: Float, screenY: Float) { menu = vm.longPress(p) to Offset(screenX, screenY) }
                 override fun pan(dxPx: Float, dyPx: Float) {
-                    if (zoom <= 1.05f) swipe += dxPx                      // 확대 안 했으면 가로 끌기 = 넘기기
-                    else { panX += dxPx; panY += dyPx }
+                    if (!spreadPan.value(dxPx, dyPx)) swipe += dxPx
                 }
-                override fun zoom(factor: Float, focusX: Float, focusY: Float) {
-                    val (s0, ox0, oy0) = st.value
-                    val (f0, w0, h0) = geo.value
-                    val z1 = (zoom * factor).coerceIn(0.6f, 6f); val s1 = f0 * z1
-                    val nx = focusX - (focusX - ox0) * s1 / s0; val ny = focusY - (focusY - oy0) * s1 / s0
-                    panX = nx - (w0 - Paper.WIDTH_MM * s1) / 2; panY = ny - (h0 - Paper.HEIGHT_MM * s1) / 2; zoom = z1
-                }
+                override fun zoom(factor: Float, focusX: Float, focusY: Float) = Unit
                 override fun gestureEnd() {
                     val w0 = geo.value.second
                     if (kotlin.math.abs(swipe) > w0 * 0.15f) turn.value(if (swipe < 0) 1 else -1)

@@ -4,6 +4,12 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.clipToBounds
+import app.paperdiary.core.geom.SpreadView
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -248,7 +254,34 @@ fun BinderScreen(diaryId: String, onClose: () -> Unit, openToday: Boolean = fals
                 }
                 return@DockedLayout
             }
-            BoxWithConstraints(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
+            var view by remember(two, pager.currentPage) { mutableStateOf(SpreadView()) }
+            BoxWithConstraints(Modifier.fillMaxSize().clipToBounds().pointerInput(two, pager.currentPage) {
+                awaitEachGesture {
+                    awaitFirstDown(false, pass = PointerEventPass.Initial)
+                    var pinching = false
+                    do {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val fingers = event.changes.filter { it.type == androidx.compose.ui.input.pointer.PointerType.Touch }
+                        if (fingers.size >= 2 && fingers.size == event.changes.size) {
+                            pinching = true
+                            if (fingers.all { it.previousPressed }) {
+                                val focus = event.calculateCentroid(false)
+                                val pan = event.calculatePan()
+                                view = view.change(event.calculateZoom(), focus.x - size.width / 2f,
+                                    focus.y - size.height / 2f, pan.x, pan.y, size.width.toFloat(), size.height.toFloat())
+                            }
+                        }
+                        if (pinching) fingers.forEach { it.consume() }
+                    } while (event.changes.any { it.pressed })
+                }
+            }.graphicsLayer {
+                scaleX = view.zoom
+                scaleY = view.zoom
+                translationX = view.x
+                translationY = view.y
+            }.padding(16.dp), contentAlignment = Alignment.Center) {
+                val viewportW = constraints.maxWidth.toFloat()
+                val viewportH = constraints.maxHeight.toFloat()
                 val tabsW = 96.dp
                 val spineW = if (two) 16.dp else 0.dp
                 val ratio = Paper.WIDTH_MM / Paper.HEIGHT_MM
@@ -277,6 +310,11 @@ fun BinderScreen(diaryId: String, onClose: () -> Unit, openToday: Boolean = fals
                                         PageScreen(
                                             pageId = vm.pageId(diary, leaf), leaf = leaf, fill = 1f,
                                             active = s == pager.currentPage && side == focusSide,
+                                            panSpread = { dx, dy ->
+                                                val z = view.zoom
+                                                if (z > 1f) view = view.change(1f, 0f, 0f, dx * z, dy * z, viewportW, viewportH)
+                                                z > 1f
+                                            },
                                             onTurn = { d -> scope.launch { pager.animateScrollToPage((pager.currentPage + d).coerceIn(0, spreads - 1)) } },
                                         )
                                     } else {

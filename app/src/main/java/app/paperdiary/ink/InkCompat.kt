@@ -76,7 +76,14 @@ object InkCompat {
         return InputBatch(unit, pts)
     }
 
-    fun draw(canvas: Canvas, stroke: Stroke, strokeToScreen: Matrix) = renderer.draw(canvas, stroke, strokeToScreen)
+    fun draw(canvas: Canvas, stroke: Stroke, strokeToScreen: Matrix) {
+        // The renderer needs the transform for tessellation. Canvas applies it to the path.
+        val save = canvas.save()
+        try {
+            canvas.concat(strokeToScreen)
+            renderer.draw(canvas, stroke, strokeToScreen)
+        } finally { canvas.restoreToCount(save) }
+    }
 
     // ── 쓰는 중인 획 (낮은 지연 레이어) ──
 

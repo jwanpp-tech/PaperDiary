@@ -168,14 +168,17 @@ class WeeklyRepo(private val db: AppDatabase) {
         jobs.remove(group)?.cancel()
         jobs[group] = scope.launch {
             try {
-                val rows = dao.groupInk(group)
-                if (rows.isEmpty()) {
+                val initial = dao.groupInk(group)
+                if (initial.isEmpty()) {
                     dropExpenseIfNoStrokes(group)
                     return@launch
                 }
                 val date = LocalDate.ofEpochDay(day)
                 putExpense(date, group, null, ExpenseState.NEEDS_CHECK)
                 withTimeoutOrNull(1500L) { nextLine.await() }
+                // Read the complete line after the last stroke, including late commits.
+                val rows = dao.groupInk(group)
+                if (rows.isEmpty()) return@launch
                 val ink = Ink.builder()
                 for (row in rows) {
                     val stroke = Ink.Stroke.builder()
