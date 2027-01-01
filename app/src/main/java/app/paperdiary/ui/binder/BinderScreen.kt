@@ -8,6 +8,7 @@ import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.zIndex
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.ui.draw.clipToBounds
@@ -321,7 +322,7 @@ fun BinderScreen(diaryId: String, onClose: () -> Unit, openToday: Boolean = fals
                     ) { s ->
                         val ls = leavesOf(s)
                         Box(Modifier.fillMaxSize().clipToBounds()) {
-                            if (two && left + pw < viewportW && left + pw + gap > 0f) {
+                            if (two && left + pw - gap * .55f < viewportW && left + pw + gap * 1.55f > 0f) {
                                 BindingSpine(left + pw, top, gap, ph, z)
                             }
                             for (side in 0 until per) {
@@ -454,14 +455,19 @@ private fun ViewToggle(two: Boolean, onChange: (Boolean) -> Unit) {
 /** 두 면 사이 제본 + 링 */
 @Composable
 private fun BindingSpine(x: Float, top: Float, gap: Float, height: Float, zoom: Float) {
-    Canvas(Modifier.fillMaxSize()) {
+    Canvas(Modifier.fillMaxSize().zIndex(1f)) {
         drawRect(PaperColors.Line, Offset(x, top), Size(gap, height))   // 그라데이션 없이 (DESIGN.md §1)
         val n = 6
         for (k in 0 until n) {
             val cy = top + height * (k + 1) / (n + 1)
-            val rw = gap * 1.6f; val rh = 10.dp.toPx() * zoom
+            val rw = gap * 1.9f
+            val rh = 6.dp.toPx() * zoom
+            for (cx in listOf(x - gap * .28f, x + gap * 1.28f)) {
+                drawCircle(PaperColors.Line, rh * .85f, Offset(cx, cy))
+                drawCircle(PaperColors.Body, rh * .72f, Offset(cx, cy))
+            }
             drawRoundRect(PaperColors.Desk, Offset(x + gap / 2 - rw / 2, cy - rh / 2), Size(rw, rh), CornerRadius(rh / 2))
-            drawRoundRect(PaperColors.Muted, Offset(x + gap / 2 - rw / 2, cy - rh / 2), Size(rw, rh), CornerRadius(rh / 2), style = Stroke(2.dp.toPx()))
+            drawRoundRect(PaperColors.Muted, Offset(x + gap / 2 - rw / 2, cy - rh / 2), Size(rw, rh), CornerRadius(rh / 2), style = Stroke(1.dp.toPx() * zoom))
         }
     }
 }
