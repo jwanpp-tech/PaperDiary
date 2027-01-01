@@ -77,7 +77,7 @@ import kotlinx.coroutines.delay
 import java.time.LocalDate
 
 @Composable
-fun PageScreen(pageId: String, leaf: Leaf, active: Boolean, panSpread: (Float, Float) -> Boolean, onTurn: (Int) -> Unit = {}, fill: Float = 0.96f) {
+fun PageScreen(pageId: String, leaf: Leaf, active: Boolean, panSpread: (Float, Float) -> Boolean, onTurn: (Int) -> Unit = {}, ppm: Float, ox: Float, oy: Float) {
     val ctx = LocalContext.current
     val g = ctx.graph
     val vm: PageViewModel = viewModel(key = pageId) { PageViewModel(g, pageId) }
@@ -141,10 +141,6 @@ fun PageScreen(pageId: String, leaf: Leaf, active: Boolean, panSpread: (Float, F
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val density = LocalDensity.current
         val W = constraints.maxWidth.toFloat(); val H = constraints.maxHeight.toFloat()
-        val fit = minOf(W / Paper.WIDTH_MM, H / Paper.HEIGHT_MM) * fill     // 바인더가 종이 크기로 자리를 주면 fill = 1
-        val ppm = fit
-        val ox = (W - Paper.WIDTH_MM * ppm) / 2
-        val oy = (H - Paper.HEIGHT_MM * ppm) / 2
         fun toScreen(m: Pt) = Offset(ox + m.x * ppm, oy + m.y * ppm)
 
         val spreadPan = rememberUpdatedState(panSpread)
@@ -201,7 +197,7 @@ fun PageScreen(pageId: String, leaf: Leaf, active: Boolean, panSpread: (Float, F
 
         // 6. 맨 위: 터치 층 (S펜·손가락)
         val st = rememberUpdatedState(Triple(ppm, ox, oy))
-        val geo = rememberUpdatedState(Triple(fit, W, H))
+        val geo = rememberUpdatedState(Triple(ppm, W, H))
         val turn = rememberUpdatedState(onTurn)
         var swipe by remember { mutableFloatStateOf(0f) }
         val callbacks = remember(vm) {
@@ -221,6 +217,7 @@ fun PageScreen(pageId: String, leaf: Leaf, active: Boolean, panSpread: (Float, F
                 }
                 override fun mmPerPx() = 1 / st.value.first
                 override fun onInkFinished(stroke: androidx.ink.strokes.Stroke, kind: PenKind, color: Int, sizeMm: Float, done: () -> Unit) {
+                    android.util.Log.d("PaperInk", "finished n="+stroke.inputs.size+" ppm="+st.value.first)
                     vm.onInkFinished(stroke, kind, color, sizeMm, done)
                 }
                 override fun eraseMove(p: Pt) = vm.eraseMove(p)

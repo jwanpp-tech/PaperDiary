@@ -7,7 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.draw.clipToBounds
 import app.paperdiary.core.geom.SpreadView
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -283,40 +283,51 @@ fun BinderScreen(diaryId: String, onClose: () -> Unit, openToday: Boolean = fals
                             if (fingers.all { it.previousPressed }) {
                                 val focus = event.calculateCentroid(false)
                                 val pan = event.calculatePan()
-                                view = view.change(event.calculateZoom(), focus.x - size.width / 2f,
-                                    focus.y - size.height / 2f, pan.x, pan.y, size.width.toFloat(), size.height.toFloat())
+                                view = view.change(event.calculateZoom(), focus.x - (size.width - 96.dp.toPx()) / 2f,
+                                    focus.y - size.height / 2f, pan.x, pan.y, size.width - 128.dp.toPx(), size.height - 32.dp.toPx())
                             }
                         }
                         if (pinching) fingers.forEach { it.consume() }
                     } while (event.changes.any { it.pressed })
                 }
-            }.graphicsLayer {
-                scaleX = view.zoom
-                scaleY = view.zoom
-                translationX = view.x
-                translationY = view.y
             }.padding(16.dp), contentAlignment = Alignment.Center) {
-                val viewportW = constraints.maxWidth.toFloat()
+                val density = LocalDensity.current
+                val viewportW = constraints.maxWidth - with(density) { 96.dp.toPx() }
                 val viewportH = constraints.maxHeight.toFloat()
                 val tabsW = 96.dp
                 val spineW = if (two) 16.dp else 0.dp
                 val ratio = Paper.WIDTH_MM / Paper.HEIGHT_MM
                 val pageW: Dp = minOf((maxWidth - tabsW - spineW) / per, maxHeight * ratio)
                 val pageH: Dp = pageW / ratio
-                Row(verticalAlignment = Alignment.Top) {
+                val z = view.zoom
+                val pw = with(density) { pageW.toPx() } * z
+                val ph = with(density) { pageH.toPx() } * z
+                val gap = with(density) { spineW.toPx() } * z
+                val left = (viewportW - pw * per - gap) / 2 + view.x
+                val top = (viewportH - ph) / 2 + view.y
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     HorizontalPager(
-                        pager, Modifier.width(pageW * per + spineW).height(pageH),
+                        pager, Modifier.width(with(density) { viewportW.toDp() }).fillMaxHeight(),
                         key = { s -> leavesOf(s).joinToString("|") { spine[it].key } },
                         beyondViewportPageCount = 1, userScrollEnabled = false,
                     ) { s ->
                         val ls = leavesOf(s)
-                        Row {
+                        Box(Modifier.fillMaxSize()) {
                             for (side in 0 until per) {
-                                if (side == 1) BindingSpine(spineW, pageH)
+                                val x = left + side * (pw + gap)
+                                if (side == 1) Box(Modifier.offset { IntOffset((x-gap).roundToInt(), top.roundToInt()) }) {
+                                    BindingSpine(spineW * z, pageH * z)
+                                }
+                                // Limit the live Ink surface to the visible intersection.
+                                val vx = x.roundToInt().coerceAtLeast(0)
+                                val vy = top.roundToInt().coerceAtLeast(0)
+                                val w = minOf(viewportW, x + pw) - vx
+                                val h = minOf(viewportH, top + ph) - vy
+                                if (w <= 0 || h <= 0) continue
                                 val shape = when { !two -> PaperShapes.SinglePage; side == 0 -> PaperShapes.LeftPage; else -> PaperShapes.RightPage }
                                 val li = ls.getOrNull(side)
                                 Box(
-                                    Modifier.size(pageW, pageH).shadow(6.dp, shape).clip(shape).background(PaperColors.Paper)
+                                    Modifier.offset { IntOffset(vx, vy) }.size(with(density) { w.toDp() }, with(density) { h.toDp() }).shadow(6.dp, shape).clip(shape).background(PaperColors.Paper)
                                         .pointerInput(s, side, spine, two) {
                                             awaitEachGesture { awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial); focus(s, side) }
                                         },
@@ -324,11 +335,11 @@ fun BinderScreen(diaryId: String, onClose: () -> Unit, openToday: Boolean = fals
                                     if (li != null) {
                                         val leaf = spine[li]
                                         PageScreen(
-                                            pageId = vm.pageId(diary, leaf), leaf = leaf, fill = 1f,
+                                            pageId = vm.pageId(diary, leaf), leaf = leaf, ppm = pw / Paper.WIDTH_MM, ox = x - vx, oy = top - vy,
                                             active = s == pager.currentPage && side == focusSide,
                                             panSpread = { dx, dy ->
                                                 val z = view.zoom
-                                                if (z > 1f) view = view.change(1f, 0f, 0f, dx * z, dy * z, viewportW, viewportH)
+                                                if (z > 1f) view = view.change(1f, 0f, 0f, dx, dy, viewportW, viewportH)
                                                 z > 1f
                                             },
                                             onTurn = { d -> scope.launch { pager.animateScrollToPage((pager.currentPage + d).coerceIn(0, spreads - 1)) } },
