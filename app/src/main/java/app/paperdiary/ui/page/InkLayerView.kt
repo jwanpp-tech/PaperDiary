@@ -207,7 +207,19 @@ class InkLayerView(ctx: Context, var cb: Callbacks) : FrameLayout(ctx) {
         strokeId = null; mode = Mode.NONE
     }
 
+    private val hold = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
+        override fun onDown(e: MotionEvent) = true
+        override fun onLongPress(e: MotionEvent) {
+            if (mode != Mode.LOOP || !isAttachedToWindow) return
+            mode = Mode.NONE
+            loop.clear()
+            cb.lassoLoop(emptyList(), false)
+            cb.longPress(cb.screenToMm(e.x, e.y), e.x, e.y)
+        }
+    })
+
     private fun lassoLoop(e: MotionEvent): Boolean {
+        hold.onTouchEvent(e)
         val p = cb.screenToMm(e.x, e.y)
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> { loop.clear(); loop += p; cb.lassoLoop(loop.toList(), false) }

@@ -261,7 +261,8 @@ fun PageScreen(pageId: String, leaf: Leaf, active: Boolean, panSpread: (Float, F
                         TapResult.None -> Unit
                     }
                 }
-                override fun longPress(p: Pt, screenX: Float, screenY: Float) { menu = vm.longPress(p) to Offset(screenX, screenY) }
+                override fun longPress(p: Pt, screenX: Float, screenY: Float) { menu = (if (vm.tool.value == Tool.LASSO && StrokeClipboard.clip.value != null)
+                        Target.Empty(p) else vm.longPress(p)) to Offset(screenX, screenY) }
                 override fun pan(dxPx: Float, dyPx: Float) {
                     if (!spreadPan.value(dxPx, dyPx)) swipe += dxPx
                 }
@@ -307,9 +308,12 @@ fun PageScreen(pageId: String, leaf: Leaf, active: Boolean, panSpread: (Float, F
 
         // 올가미 동작 막대
         val selBox = vm.lassoBounds()
-        if (lassoSel.isNotEmpty() && selBox != null && preview == null) {
+        if (lassoSel.isNotEmpty() && selBox != null && preview == null && menu == null) {
             val at = toScreen(Pt(selBox.left, selBox.bottom))
-            LassoBar(Modifier.offset { IntOffset(at.x.toInt(), (at.y + 16).toInt()) }, vm)
+            LassoBar(Modifier.offset {
+                IntOffset(at.x.toInt().coerceIn(0, (W - 310.dp.toPx()).toInt().coerceAtLeast(0)),
+                    (at.y + 16).toInt().coerceIn(0, (H - 52.dp.toPx()).toInt().coerceAtLeast(0)))
+            }, vm)
         }
 
         // 길게 누르기 메뉴
@@ -412,7 +416,7 @@ private fun LassoBar(modifier: Modifier, vm: PageViewModel) {
                     }
                 }
             }
-            TextButton({ vm.lassoDelete() }) { Text("지우기") }
+            TextButton({ vm.lassoDelete() }) { Text("삭제") }
         }
     }
 }
@@ -495,16 +499,24 @@ private fun TargetMenu(
             MenuItem("지우기", close) { vm.deleteItem(f.id) }
         }
         is Target.Empty -> {
-            if (canPaste) MenuItem("붙이기", close) { vm.paste(t.at) }
+            if (canPaste) MenuItem("붙여넣기", close) { vm.paste(t.at) }
+            val all by vm.widgets.collectAsState()
+            val taken = all.map { app.paperdiary.core.geom.Cells(it.col, it.row, it.spanW, it.spanH) }
             WIDGET_MENU.forEach { (type, label) ->
-                DropdownMenuItem(
-                    text = { Text(label) },
-                    leadingIcon = { WidgetThumbnail(type) },
-                    onClick = {
-                        close()
-                        vm.addWidget(type) { id -> if (type.isPhoto) onPhoto(id) }
-                    },
-                )
+                Text(label, Modifier.padding(horizontal = 16.dp, vertical = 6.dp), color = PaperColors.Accent)
+                type.sizes.forEach { size ->
+                    val (cols, rows) = size
+                    val fits = app.paperdiary.core.geom.Cells(0, 0, cols, rows).covering(t.at, taken) != null
+                    DropdownMenuItem(
+                        text = { Text("$cols × $rows 칸" + if (fits) "" else " · 공간 부족") },
+                        leadingIcon = { WidgetThumbnail(type, size) },
+                        enabled = fits,
+                        onClick = {
+                            close()
+                            vm.addWidgets(listOf(type), t.at, size) { if (type.isPhoto) onPhoto(it.first()) }
+                        },
+                    )
+                }
             }
             MenuItem("글상자 넣기", close) { onText(t.at) }
             if (StrokeClipboard.clip.value != null) MenuItem("클립보드 비우기", close) { StrokeClipboard.cancel() }
@@ -516,9 +528,9 @@ private fun TargetMenu(
 private fun MenuItem(label: String, close: () -> Unit, f: () -> Unit) = DropdownMenuItem({ Text(label) }, { close(); f() })
 
 @Composable
-private fun WidgetThumbnail(type: app.paperdiary.data.db.WidgetType) {
-    val (cols, rows) = type.sizes.first()
-    val widget = remember(type) { WidgetEntity("preview", "", type, 0, 0, cols, rows) }
+private fun WidgetThumbnail(type: app.paperdiary.data.db.WidgetType, dimensions: Pair<Int, Int>) {
+    val (cols, rows) = dimensions
+    val widget = remember(type, dimensions) { WidgetEntity("preview", "", type, 0, 0, cols, rows) }
     val look = remember { WidgetLook(LocalDate.now(), emptyList(), false, null, null, System.currentTimeMillis()) }
     Canvas(Modifier.size(112.dp, 80.dp).padding(4.dp)) {
         val b = widget.box()

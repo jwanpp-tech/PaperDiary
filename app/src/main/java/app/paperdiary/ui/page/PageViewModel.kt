@@ -70,7 +70,7 @@ class InkItem(val row: StrokeEntity, val stroke: Stroke, val pagePts: List<Pt>)
 /** ⑩-4 잘라내기는 화면에서만 숨김. 메모리만 → 앱이 꺼지면 원본 그대로 (#203) */
 object StrokeClipboard {
     enum class Mode { CUT, COPY }
-    data class Clip(val mode: Mode, val srcPage: String, val ids: List<String>)
+    data class Clip(val mode: Mode, val srcPage: String, val ids: List<String>, val snapshot: List<StrokeEntity>? = null)
     val clip = MutableStateFlow<Clip?>(null)
     fun cancel() { clip.value = null }
 }
@@ -338,7 +338,14 @@ class PageViewModel(private val g: AppGraph, val pageId: String) : ViewModel() {
     fun lassoDelete() = viewModelScope.launch { repo.locked { commitLocked(Edit(removed = rowsSel())) }; clearLasso() }
 
     fun lassoCut() { StrokeClipboard.clip.value = StrokeClipboard.Clip(StrokeClipboard.Mode.CUT, pageId, lassoSel.value.toList()); clearLasso() }
-    fun lassoCopy() { StrokeClipboard.clip.value = StrokeClipboard.Clip(StrokeClipboard.Mode.COPY, pageId, lassoSel.value.toList()) }
+    fun lassoCopy() {
+        val selected = ink.value.filter { it.row.id in lassoSel.value }
+        if (selected.isEmpty()) return
+        val rows = selected.map { it.row.mapped(toPage(it.row.ownerId), owner = null) }
+        StrokeClipboard.clip.value = StrokeClipboard.Clip(StrokeClipboard.Mode.COPY, pageId, rows.map { it.id }, rows)
+        clearLasso()
+        toast.tryEmit("복사했어요. 붙여넣을 곳을 길게 누르세요.")
+    }
 
     /** ⑩-7 원본 속지의 위젯 변환을 DB에서 따로 읽어요 (지금 속지 widgets.value에 기대지 않음) */
     private suspend fun srcToPage(srcPage: String, rows: List<StrokeEntity>): Map<String?, (Pt) -> Pt>? {
@@ -353,16 +360,16 @@ class PageViewModel(private val g: AppGraph, val pageId: String) : ViewModel() {
     fun paste(at: Pt) = viewModelScope.launch {
         repo.locked {
             val c = StrokeClipboard.clip.value ?: return@locked
-            val old = repo.rows(c.ids)
+            val old = c.snapshot ?: repo.rows(c.ids)
             if (old.map { it.id }.toSet() != c.ids.toSet()) { toast.tryEmit(MSG_SRC_MISSING); return@locked }   // 하나라도 빠졌으면 전부 멈춤, 클립 유지
             val conv = srcToPage(c.srcPage, old) ?: run { toast.tryEmit(MSG_SRC_MISSING); return@locked }
             val pagePts = old.flatMap { r -> InputCodec.points(r.inputs).map(conv.getValue(r.ownerId)) }
             val center = Box.of(pagePts)!!.center
             val d = Pt(at.x - center.x, at.y - center.y)
-            val cross = c.srcPage != pageId
-            val owner = if (cross) null else ownerAt(at)                                 // 다른 속지에선 늘 속지 소속 (#201)
+            val owner = ownerAt(at)
+            val group = hitWidget(at)?.let { expenseGroup(it, it.frame().pageToLocal(at)) }
             val copy = c.mode == StrokeClipboard.Mode.COPY
-            val new = old.map { r -> r.mapped({ p -> toLocal(owner)(conv.getValue(r.ownerId)(p) + d) }, page = pageId, owner = owner, newId = copy) }
+            val new = old.map { r -> r.mapped({ p -> toLocal(owner)(conv.getValue(r.ownerId)(p) + d) }, page = pageId, owner = owner, newId = copy).copy(inkGroupId = group) }
             commitLocked(if (copy) Edit(added = new) else Edit(removed = old, added = new))
             if (!copy) StrokeClipboard.cancel()                                          // 복사는 여러 번 붙일 수 있게
             lassoSel.value = new.map { it.id }.toSet()
@@ -378,15 +385,15 @@ class PageViewModel(private val g: AppGraph, val pageId: String) : ViewModel() {
     /**
      * 빈 칸을 찾아 위젯을 넣어요. 날짜 없는 페이지에 넣는 일정 위젯은 오늘(이번 달·이번 주)을 payload에 적어 둬요.
      */
-    fun addWidgets(types: List<WidgetType>, onAdded: (List<String>) -> Unit = {}) = viewModelScope.launch {
+    fun addWidgets(types: List<WidgetType>, at: Pt? = null, size: Pair<Int, Int>? = null, onAdded: (List<String>) -> Unit = {}) = viewModelScope.launch {
         repo.locked {
             val dateless = page.value?.date == null
             val today = LocalDate.now()
             val taken = repo.widgetsOf(pageId).map { it.cells() }.toMutableList()
             var z = repo.nextZ(pageId)
             val added = types.map { type ->
-                val (sw, sh) = type.sizes.first()
-                val spot = Cells(0, 0, sw, sh).vacant(taken) ?: run {
+                val (sw, sh) = size ?: type.sizes.first()
+                val spot = (if (at == null) Cells(0, 0, sw, sh).vacant(taken) else Cells(0, 0, sw, sh).covering(at, taken)) ?: run {
                     toast.tryEmit("빈칸이 부족해요. 위젯 크기를 줄이거나 다른 속지를 선택해 주세요.")
                     return@locked
                 }
