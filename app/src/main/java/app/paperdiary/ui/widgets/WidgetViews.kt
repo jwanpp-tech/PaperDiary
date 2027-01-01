@@ -174,9 +174,9 @@ internal fun DrawScope.frame(bw: Float, bh: Float, ppm: Float, fill: Color? = nu
     drawRoundRect(LINE, Offset(inset, inset), Size(bw * ppm - 2 * inset, bh * ppm - 2 * inset), CornerRadius(1.5f * ppm), style = Stroke(0.3f * ppm))
 }
 
-private fun eventsOn(events: List<CalEvent>, d: LocalDate) = events.filter { !it.start.toLocalDate().isAfter(d) && it.end.toLocalDate().let { e -> e.isAfter(d) || (e == d && !it.allDay) } }
+internal fun eventsOn(events: List<CalEvent>, d: LocalDate) = events.filter { !it.start.toLocalDate().isAfter(d) && it.end.toLocalDate().let { e -> e.isAfter(d) || (e == d && !it.allDay) } }
 
-private fun DrawScope.eventChip(ev: CalEvent, x: Float, y: Float, w: Float, ppm: Float) {
+internal fun DrawScope.eventChip(ev: CalEvent, x: Float, y: Float, w: Float, ppm: Float) {
     drawRoundRect(Color(ev.color).copy(alpha = 0.22f), Offset(x * ppm, y * ppm), Size(w * ppm, 3.4f * ppm), CornerRadius(0.8f * ppm))
     val t = if (ev.allDay) ev.title else "%d:%02d %s".format(ev.start.hour, ev.start.minute, ev.title)
     text(t, x + 0.8f, y + 2.6f, ppm, 2.5f, PaperColors.Body, maxWidthMm = w - 1.6f)

@@ -581,6 +581,8 @@ class PageViewModel(private val g: AppGraph, val pageId: String) : ViewModel() {
         return when {
             w.type.isPhoto && w.photo == null -> TapResult.PickPhoto(w.id)
             w.type.isCalendar && !calendarAllowed -> TapResult.NeedCalendar
+            // 위클리 날짜 줄 머리줄 톡 = 구글 일정 권한 묻기 (권한 없을 때만)
+            (w.type == WidgetType.WEEK_ROWS_L || w.type == WidgetType.WEEK_ROWS_R) && !calendarAllowed && local.y < WeeklyGeom.HEAD_MM -> TapResult.NeedCalendar
             w.type == WidgetType.TODO -> { toggleTodo(w, local); TapResult.None }
             w.type == WidgetType.HABIT -> { toggleHabit(w, local); TapResult.None }
             w.type == WidgetType.POMODORO -> { pomodoroTap(w); TapResult.None }
@@ -683,8 +685,12 @@ class PageViewModel(private val g: AppGraph, val pageId: String) : ViewModel() {
         ) else widgets.value.mapNotNull { w ->                     // 날짜 없는 페이지: 일정 위젯마다 자기 기간
             w.calendarDate(null)?.let { w.type.calendarRange(w.type.calendarStart(it, weekStart.value)) }
         }
-        if (ranges.isEmpty()) { events.value = emptyList(); return@launch }
-        events.value = g.calendar.events(ranges.minOf { it.first }, ranges.maxOf { it.second })
+        // 위클리 올인원 날짜 줄도 그 주 일정을 '일정 · 할 일' 칸에 보여 줘요
+        val weekRows = widgets.value.filter { it.type == WidgetType.WEEK_ROWS_L || it.type == WidgetType.WEEK_ROWS_R }
+            .mapNotNull { w -> WeeklyGeom.weekOf(w, date, weekStart.value)?.let { it to it.plusDays(7) } }
+        val all = ranges + weekRows
+        if (all.isEmpty()) { events.value = emptyList(); return@launch }
+        events.value = g.calendar.events(all.minOf { it.first }, all.maxOf { it.second })
     }
     init {
         viewModelScope.launch {

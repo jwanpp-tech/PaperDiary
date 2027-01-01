@@ -64,7 +64,7 @@ internal fun DrawScope.drawWeekly(w: WidgetEntity, ppm: Float, look: WidgetLook)
     val data = start?.let(look.weeks::get)
     frame(bw, bh, ppm)
     when (w.type) {
-        WidgetType.WEEK_ROWS_L, WidgetType.WEEK_ROWS_R -> weekRows(w, bw, bh, ppm, start, data)
+        WidgetType.WEEK_ROWS_L, WidgetType.WEEK_ROWS_R -> weekRows(w, bw, bh, ppm, start, data, look)
         WidgetType.CHECKLIST -> checklist(w, bw, ppm, data)
         WidgetType.WISHLIST -> wishlist(w, bw, ppm, data)
         WidgetType.HABIT_WEEK -> habits(w, bw, ppm, start, data)
@@ -89,7 +89,7 @@ private fun DrawScope.textRight(s: String, xMm: Float, yMm: Float, ppm: Float, s
 }
 
 /** §3 날짜 줄: 날짜 | 일정 · 할 일 | 식단 | 지출. 칸 폭은 §3-2 정규화 값 */
-private fun DrawScope.weekRows(w: WidgetEntity, bw: Float, bh: Float, ppm: Float, start: LocalDate?, data: WeekData?) {
+private fun DrawScope.weekRows(w: WidgetEntity, bw: Float, bh: Float, ppm: Float, start: LocalDate?, data: WeekData?, look: WidgetLook) {
     val head = WeeklyGeom.HEAD_MM
     val x = WeeklyLayout.edges(bw)
     val base = headBaseline(2.2f)
@@ -98,6 +98,7 @@ private fun DrawScope.weekRows(w: WidgetEntity, bw: Float, bh: Float, ppm: Float
         val lx = if (i == 0) PAD_MM else x[i] + 1.2f
         text(label, lx, base, ppm, 2.2f, SOFT, maxWidthMm = x[i + 1] - lx - 1.2f)
     }
+    if (!look.calendarAllowed) textRight("톡 = 구글 일정 보기", x[WeeklyLayout.ITEM] - 1.2f, base, ppm, 1.9f, PaperColors.Accent)
     hLine(head, 0f, bw, ppm, 0.3f)
     // 지출 = 왼쪽 항목 | 오른쪽 금액. 둘 사이 선은 머리줄 밑에서만 (머리줄은 '지출' 한 칸처럼)
     for (i in 1 until x.lastIndex) vLine(x[i], if (i == WeeklyLayout.SPEND) head else 0f, bh, ppm)
@@ -116,7 +117,22 @@ private fun DrawScope.weekRows(w: WidgetEntity, bw: Float, bh: Float, ppm: Float
             guide += WeeklyGeom.ROW_MM
         }
         data?.let { spendCell(it, d, x[WeeklyLayout.SPEND], x[WeeklyLayout.SPEND + 1], top, ppm) }
+        if (look.calendarAllowed) dayEvents(eventsOn(look.events, d), x[WeeklyLayout.PLAN], x[WeeklyLayout.PLAN + 1], top, rowH, ppm)
     }
+}
+
+/**
+ * 그날 구글 일정 (읽기만). '일정 · 할 일' 칸 위쪽에 작은 칩으로, 손글씨 자리를 남기려고 칸 폭의 절반 · 줄 높이의 절반까지만.
+ * 넘치면 마지막 줄에 '+N개 더'. 필기는 이 위에 얹혀요
+ */
+private fun DrawScope.dayEvents(events: List<app.paperdiary.data.calendar.CalEvent>, x0: Float, x1: Float, top: Float, rowH: Float, ppm: Float) {
+    if (events.isEmpty()) return
+    val chipH = 3.8f
+    val w = ((x1 - x0) * 0.5f).coerceIn(20f, x1 - x0 - 2.4f)
+    val fit = ((rowH * 0.5f - 1.2f) / chipH).toInt().coerceAtLeast(1)
+    val shown = if (events.size > fit) events.take(fit - 1) else events
+    shown.forEachIndexed { j, ev -> eventChip(ev, x0 + 1.2f, top + 1.2f + j * chipH, w, ppm) }
+    if (events.size > shown.size) text("+${events.size - shown.size}개 더", x0 + 1.6f, top + 1.2f + shown.size * chipH + 2.6f, ppm, 2.2f, SOFT)
 }
 
 /**
