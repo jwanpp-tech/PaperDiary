@@ -14,7 +14,7 @@ import app.paperdiary.data.db.WishItemEntity
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.*
 import kotlinx.coroutines.tasks.await
-import com.google.mlkit.vision.digitalink.*
+import com.google.mlkit.vision.digitalink.recognition.*
 import com.google.mlkit.common.model.DownloadConditions
 import com.google.mlkit.common.model.RemoteModelManager
 import app.paperdiary.core.ink.InputCodec

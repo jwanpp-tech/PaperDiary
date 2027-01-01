@@ -19,9 +19,7 @@ import app.paperdiary.core.ink.InputPoint
 import app.paperdiary.core.pen.PenKind
 
 /**
- * androidx.ink를 직접 부르는 곳은 **이 파일 하나**예요.
- * ink는 아직 알파라서 버전을 올리면 이름이 바뀔 수 있어요 (예: StockBrushes.pressurePenLatest → pressurePen(),
- * MutableStrokeInputBatch.addOrThrow → add). 빌드 오류가 나면 여기만 고치면 돼요.
+ * AndroidX Ink 1.0 브러시와 획 입출력 변환을 담당해요.
  *
  * 저장은 ink 내부 형식이 아니라 core InputCodec 형식이라, ink 버전이 바뀌어도 이미 쓴 필기는 그대로예요.
  */
@@ -29,9 +27,9 @@ object InkCompat {
     private val renderer by lazy { CanvasStrokeRenderer.create() }
 
     fun family(kind: PenKind): BrushFamily = when (kind) {
-        PenKind.FOUNTAIN -> StockBrushes.pressurePenLatest
-        PenKind.BALL -> StockBrushes.markerLatest
-        PenKind.HIGHLIGHTER -> StockBrushes.highlighterLatest
+        PenKind.FOUNTAIN -> StockBrushes.pressurePen()
+        PenKind.BALL -> StockBrushes.marker()
+        PenKind.HIGHLIGHTER -> StockBrushes.highlighter()
     }
 
     /** 크기 단위 = 획 좌표 단위 = mm */
@@ -58,7 +56,7 @@ object InkCompat {
         val batch = MutableStrokeInputBatch()
         for (p in b.points) {
             // (type, x, y, elapsedTimeMillis, strokeUnitLengthCm, pressure, tiltRadians, orientationRadians)
-            batch.addOrThrow(toolOf(p.toolType), p.x, p.y, p.elapsedTimeMillis, b.strokeUnitLengthCm, p.pressure, p.tiltRadians, p.orientationRadians)
+            batch.add(toolOf(p.toolType), p.x, p.y, p.elapsedTimeMillis, b.strokeUnitLengthCm, p.pressure, p.tiltRadians, p.orientationRadians)
         }
         return Stroke(brush(kind, colorArgb, sizeMm), batch)
     }

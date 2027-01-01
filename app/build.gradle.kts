@@ -7,6 +7,7 @@ plugins {
 }
 
 android {
+    packaging.jniLibs.useLegacyPackaging = false
     namespace = "app.paperdiary"
     compileSdk = 35
 
@@ -45,6 +46,8 @@ ksp {
 }
 
 dependencies {
+    implementation("androidx.graphics:graphics-path:1.0.1")
+    implementation("androidx.graphics:graphics-core:1.0.4")
     implementation(project(":core"))
 
     implementation(libs.androidx.core.ktx)
@@ -76,7 +79,7 @@ dependencies {
     implementation(libs.ink.rendering)
     implementation(libs.ink.strokes)
 
-    implementation("com.google.mlkit:digital-ink-recognition:18.1.0")
+    implementation("com.google.mlkit:digital-ink-recognition:19.0.0")
     implementation(libs.mlkit.subject.segmentation)
     implementation(libs.process.phoenix)
 
