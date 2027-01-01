@@ -25,6 +25,8 @@ data class Edit(
     val fBefore: List<FreeItemEntity> = emptyList(),
     val fAfter: List<FreeItemEntity> = emptyList(),
 ) {
+    // The same move sits in both page histories. Never replay it over newer edits.
+    var moveHistories: Pair<EditHistory, EditHistory>? = null
     val isEmpty get() = removed.isEmpty() && added.isEmpty() && wBefore.isEmpty() && wAfter.isEmpty() && fBefore.isEmpty() && fAfter.isEmpty()
 
     /** ⑨-5 닿은 속지 → 버전 올리기 */
@@ -51,13 +53,36 @@ class EditHistory(private val limit: Int = 200) {
 
     fun push(e: Edit) {
         undo.addLast(e); if (undo.size > limit) undo.removeFirst()
-        redo.clear(); sync()
+        discardRedo()
+        sync()
     }
-    fun popUndo(): Edit? = undo.removeLastOrNull()?.also { redo.addLast(it); sync() }
-    fun popRedo(): Edit? = redo.removeLastOrNull()?.also { undo.addLast(it); sync() }
-    /** DB 반영이 실패하면 되돌려 놓기 */
-    fun restoreUndo(e: Edit) { redo.remove(e); undo.addLast(e); sync() }
-    fun restoreRedo(e: Edit) { undo.remove(e); redo.addLast(e); sync() }
+
+    // A new edit invalidates the old branch on both sides of a move.
+    private fun discardRedo() {
+        if (redo.isEmpty()) return
+        val abandoned = redo.toList()
+        redo.clear()
+        sync()
+        for (edit in abandoned) {
+            val pair = edit.moveHistories ?: continue
+            val other = if (pair.first === this) pair.second else pair.first
+            if (other.redo.any { it === edit }) other.discardRedo()
+        }
+    }
+    private fun transfer(e: Edit, backwards: Boolean): Edit? {
+        val pair = e.moveHistories
+        val histories = if (pair == null) listOf(this) else listOf(pair.first, pair.second)
+        if (histories.any { (if (backwards) it.undo else it.redo).lastOrNull() !== e }) return null
+        for (h in histories) {
+            if (backwards) h.redo.addLast(h.undo.removeLast()) else h.undo.addLast(h.redo.removeLast())
+            h.sync()
+        }
+        return e
+    }
+    fun popUndo() = undo.lastOrNull()?.let { transfer(it, true) }
+    fun popRedo() = redo.lastOrNull()?.let { transfer(it, false) }
+    fun restoreUndo(e: Edit) = transfer(e, false)
+    fun restoreRedo(e: Edit) = transfer(e, true)
 
     fun referencedMedia(): Set<String> = (undo + redo).flatMapTo(HashSet()) { it.media }
     fun dispose() { LiveHistories.all -= this }

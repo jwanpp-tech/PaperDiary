@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -114,6 +115,39 @@ fun PageScreen(pageId: String, leaf: Leaf, active: Boolean, panSpread: (Float, F
     val clip by StrokeClipboard.clip.collectAsState()
 
     var loop by remember { mutableStateOf<List<Pt>>(emptyList()) }
+    var moving by remember(vm) { mutableStateOf<String?>(null) }
+    var chosen by remember(vm) { mutableStateOf<Leaf?>(null) }
+    moving?.let { widgetId ->
+        page?.diaryId?.let { book ->
+            val state by remember(book) { g.binder.spine(book) }.collectAsState(null)
+            state?.let { (diary, pages) ->
+                val options = pages.filter { it.key != leaf.key }
+                val target = chosen
+                if (target == null) {
+                    AlertDialog({ moving = null }, title = { Text("다른 속지로 옮기기") },
+                        text = {
+                            if (options.isEmpty()) Text("옮길 다른 속지가 없어요")
+                            else androidx.compose.foundation.lazy.LazyColumn {
+                                items(options.size) { index ->
+                                    val option = options[index]
+                                    TextButton({ chosen = option }, Modifier.fillMaxWidth()) {
+                                        Text(option.label.ifBlank { option.kind.name + " " + option.dateText })
+                                    }
+                                }
+                            }
+                        }, confirmButton = { TextButton({ moving = null }) { Text("취소") } })
+                } else {
+                    val targetId = g.binder.pageIdOf(diary, target)
+                    val dest = viewModel<PageViewModel>(key = targetId) { PageViewModel(g, targetId) }
+                    LaunchedEffect(widgetId, targetId) {
+                        vm.moveWidgetTo(widgetId, diary, target, dest)
+                        chosen = null
+                        moving = null
+                    }
+                }
+            }
+        }
+    }
     var menu by remember { mutableStateOf<Pair<Target, Offset>?>(null) }
     var drawerOpen by remember { mutableStateOf(false) }
     var cropOf by remember { mutableStateOf<String?>(null) }
@@ -327,7 +361,7 @@ fun PageScreen(pageId: String, leaf: Leaf, active: Boolean, panSpread: (Float, F
         menu?.let { (target, at) ->
             Box(Modifier.offset { IntOffset(at.x.toInt(), at.y.toInt()) }) {
                 DropdownMenu(true, { menu = null }) {
-                    TargetMenu(target, vm, clip != null, close = { menu = null }, onCrop = { cropOf = it }, onPhoto = ::launchPhoto, onText = { textAt = it })
+                    TargetMenu(target, vm, clip != null, onMove = { moving = it }, close = { menu = null }, onCrop = { cropOf = it }, onPhoto = ::launchPhoto, onText = { textAt = it })
                 }
             }
         }
@@ -430,7 +464,7 @@ private fun LassoBar(modifier: Modifier, vm: PageViewModel) {
 
 @Composable
 private fun TargetMenu(
-    t: Target, vm: PageViewModel, canPaste: Boolean, close: () -> Unit,
+    t: Target, vm: PageViewModel, canPaste: Boolean, onMove: (String) -> Unit, close: () -> Unit,
     onCrop: (String) -> Unit, onPhoto: (String) -> Unit, onText: (Pt) -> Unit,
 ) {
     when (t) {
@@ -463,6 +497,7 @@ private fun TargetMenu(
                 vm.tool.value = Tool.SELECT
                 vm.selection.value = Sel.Widget(w.id)
             }
+            if (!w.locked) MenuItem("다른 속지로 옮기기", close) { onMove(w.id) }
             if (w.type == app.paperdiary.data.db.WidgetType.RETRO) {          // §6-2 회고 모양 (모든 회고 칸에 같이 적용)
                 MenuItem("KPT 짧게 · 설명 보기", close) { vm.showRetroHelp() }
                 app.paperdiary.core.weekly.RetroStyle.entries.forEach { s ->

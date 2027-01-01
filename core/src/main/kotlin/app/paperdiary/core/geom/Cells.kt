@@ -15,6 +15,15 @@ data class Cells(val col: Int, val row: Int, val width: Int, val height: Int) {
             .minByOrNull { kotlin.math.abs(it.col - x) + kotlin.math.abs(it.row - y) }
     }
 
+    fun onOtherPage(occupied: List<Cells>): Cells? {
+        if (occupied.none(::intersects)) return this
+        for (r in 0..Grid.ROWS - height) for (c in 0..Grid.COLS - width) {
+            val spot = copy(col = c, row = r)
+            if (occupied.none(spot::intersects)) return spot
+        }
+        return null
+    }
+
     fun vacant(occupied: List<Cells>): Cells? {
         val positions = (0..Grid.ROWS - height).flatMap { y ->
             (0..Grid.COLS - width).map { x -> copy(col = x, row = y) }

@@ -125,7 +125,7 @@ class BinderRepo(private val db: AppDatabase, private val weekStart: StateFlow<D
     fun pageIdOf(d: DiaryEntity, leaf: Leaf) = if (leaf.isLegacy) leaf.key.drop(1) else "${d.id}:${leaf.key}"
 
     /** ④-4 처음 열 때만 속지 행이 생기고 기본 위젯이 깔려요. 한 트랜잭션 */
-    suspend fun open(d: DiaryEntity, leaf: Leaf): String = Locks.edit.withLock {
+    suspend fun open(d: DiaryEntity, leaf: Leaf, rememberPage: Boolean = true): String = Locks.edit.withLock {
         db.withTransaction {
             val id = pageIdOf(d, leaf)
             if (dao.diaryNow(d.id) == null || dao.metaValue("removed:" + d.id + ":" + leaf.key) != null ||
@@ -137,7 +137,7 @@ class BinderRepo(private val db: AppDatabase, private val weekStart: StateFlow<D
             }
             val inserted = dao.insertPage(PageEntity(id, date, PaperBg.PLAIN, diaryId = d.id, kind = leaf.kind, key = leaf.key)) != -1L
             if (inserted) { seedDefaults(id, leaf); dao.markSeeded(id) }
-            dao.setLastPage(d.id, leaf.key)
+            if (rememberPage) dao.setLastPage(d.id, leaf.key)
             id
         }
     }

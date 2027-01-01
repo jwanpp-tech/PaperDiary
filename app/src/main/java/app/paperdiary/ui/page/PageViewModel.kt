@@ -252,14 +252,14 @@ class PageViewModel(private val g: AppGraph, val pageId: String) : ViewModel() {
     fun undo() = viewModelScope.launch {
         clearLasso()
         repo.locked {
-            val e = history.popUndo() ?: return@locked
+            val e = history.popUndo() ?: run { toast.tryEmit("다른 속지의 최근 편집을 먼저 되돌려 주세요"); return@locked }
             runCatching { repo.applyEdit(e, forward = false) }.onFailure { history.restoreUndo(e); toast.tryEmit("편집 이력을 적용하지 못했어요") }
         }
     }
     fun redo() = viewModelScope.launch {
         clearLasso()
         repo.locked {
-            val e = history.popRedo() ?: return@locked
+            val e = history.popRedo() ?: run { toast.tryEmit("다른 속지의 편집 이력을 확인해 주세요"); return@locked }
             runCatching { repo.applyEdit(e, forward = true) }.onFailure { history.restoreRedo(e); toast.tryEmit("편집 이력을 적용하지 못했어요") }
         }
     }
@@ -462,6 +462,36 @@ class PageViewModel(private val g: AppGraph, val pageId: String) : ViewModel() {
     }
 
     /** 끌어 놓으면 가장 가까운 칸으로. 위젯 글씨는 로컬 좌표라 저절로 따라와요 */
+    fun moveWidgetTo(id: String, diary: app.paperdiary.data.db.DiaryEntity,
+                     leaf: app.paperdiary.core.binder.Leaf, destination: PageViewModel) = viewModelScope.launch {
+        val target = g.binder.open(diary, leaf, rememberPage = false)
+        if (target == pageId || target != destination.pageId) return@launch
+        repo.locked {
+            val src = repo.dao.page(pageId) ?: return@locked
+            val dst = repo.dao.page(target) ?: return@locked
+            if (src.diaryId != dst.diaryId || src.trashedAt != null || dst.trashedAt != null) return@locked
+            val w = repo.widgetsOf(pageId).firstOrNull { it.id == id && !it.locked } ?: return@locked
+            val spot = w.cells().onOtherPage(repo.widgetsOf(target).map { it.cells() })
+            if (spot == null) {
+                toast.tryEmit("빈 칸이 없어요")
+                return@locked
+            }
+            val date = (dst.date ?: src.date)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+            val payload = if (w.type.needsAnchor && date != null)
+                w.type.calendarStart(date, weekStart.value).toString() else w.payload
+            val moved = w.copy(pageId = target, col = spot.col, row = spot.row, payload = payload)
+            val rows = repo.dao.strokesOwnedBy(pageId, id)
+            val change = Edit(removed = rows, added = rows.map { it.copy(pageId = target) },
+                wBefore = listOf(w), wAfter = listOf(moved))
+            change.moveHistories = history to destination.history
+            commitLocked(change)
+            destination.history.push(change)
+            clearLasso()
+            selection.value = null
+            toast.tryEmit(leaf.label + " 속지로 옮겼어요")
+        }
+    }
+
     fun moveWidgetBy(id: String, d: Pt) = viewModelScope.launch {
         itemPreview.value = null
         if (d.x == 0f && d.y == 0f) return@launch

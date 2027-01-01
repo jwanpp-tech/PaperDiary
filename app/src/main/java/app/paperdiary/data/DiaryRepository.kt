@@ -53,6 +53,7 @@ class DiaryRepository(private val db: AppDatabase, private val weekly: WeeklyRep
             if (sIn.isNotEmpty()) dao.upsertStrokes(sIn)
             dao.bumpVersions(e.pages)
         }
+        if (e.moveHistories != null) return // Same ink groups, preserve confirmed amounts.
         (e.removed + e.added).mapNotNull { it.inkGroupId }.distinct().forEach(weekly::inkChanged)
     }
 
