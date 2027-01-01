@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -46,6 +47,34 @@ import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+
+/** 보일 캘린더 고르기. 끈 캘린더 일정은 위클리 · 먼슬리 · 데일리 어디에도 안 나와요 */
+@Composable
+private fun CalendarPicker() {
+    val g = LocalContext.current.graph
+    val hidden by g.calendar.hidden.collectAsState()
+    var list by remember { mutableStateOf<List<app.paperdiary.data.calendar.CalInfo>?>(null) }
+    androidx.compose.runtime.LaunchedEffect(Unit) { list = g.calendar.calendars() }
+    Text("보일 캘린더", style = MaterialTheme.typography.titleMedium)
+    val cals = list
+    when {
+        !g.calendar.hasPermission() -> Text("일정 권한이 없어요. 속지의 일정 칸을 손가락으로 눌러 연결해 주세요.", style = MaterialTheme.typography.bodySmall)
+        cals == null -> Text("불러오는 중…", style = MaterialTheme.typography.bodySmall)
+        cals.isEmpty() -> Text("이 기기에 캘린더가 없어요", style = MaterialTheme.typography.bodySmall)
+        else -> cals.groupBy { it.account }.forEach { (account, items) ->
+            if (account.isNotBlank()) Text(account, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.outline)
+            items.forEach { c ->
+                val on = c.id !in hidden
+                Row(Modifier.toggleable(on, role = androidx.compose.ui.semantics.Role.Switch) { g.calendar.setShown(c.id, it) },
+                    verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.foundation.Canvas(Modifier.padding(end = 10.dp).size(12.dp)) { drawCircle(androidx.compose.ui.graphics.Color(c.color)) }
+                    Text(c.name, Modifier.weight(1f))
+                    Switch(on, null)
+                }
+            }
+        }
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -116,6 +145,9 @@ fun SettingsScreen(onBack: () -> Unit) {
             }
             Text("앱 열 때 오늘 속지로 이동")
             Switch(openToday, { scope.launch { g.meta.setOpenToday(it) } })
+
+            HorizontalDivider()
+            CalendarPicker()
 
             HorizontalDivider()
             Text("휴지통 (7일 뒤 지워져요)", style = MaterialTheme.typography.titleMedium)

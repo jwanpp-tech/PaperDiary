@@ -695,9 +695,10 @@ class PageViewModel(private val g: AppGraph, val pageId: String) : ViewModel() {
     init {
         viewModelScope.launch {
             // 속지가 바뀌거나, 일정 위젯이 생기거나 날짜를 옮기면 다시 읽어요
-            combine(page, widgets.map { ws -> ws.filter { it.type.isCalendar }.map { it.payload } }, weekStart) { p, k, ws -> Triple(p, k, ws) }
+            // 설정에서 보일 캘린더를 바꿔도 다시 읽어요
+            combine(page, widgets.map { ws -> ws.filter { it.type.isCalendar || it.type == WidgetType.WEEK_ROWS_L || it.type == WidgetType.WEEK_ROWS_R }.map { it.payload } }, weekStart, g.calendar.hidden) { p, k, ws, h -> listOf(p, k, ws, h) }
                 .distinctUntilChanged()
-                .collect { (p, _, _) -> if (p != null) refreshCalendar() }
+                .collect { (p) -> if (p != null) refreshCalendar() }
         }
     }
 
