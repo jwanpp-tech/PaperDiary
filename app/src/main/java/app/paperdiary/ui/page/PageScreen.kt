@@ -200,6 +200,7 @@ fun PageScreen(pageId: String, leaf: Leaf, active: Boolean, panSpread: (Float, F
         val geo = rememberUpdatedState(Triple(ppm, W, H))
         val turn = rememberUpdatedState(onTurn)
         var swipe by remember { mutableFloatStateOf(0f) }
+        var cursor by remember(vm) { mutableStateOf<Pt?>(null) }
         val callbacks = remember(vm) {
             object : InkLayerView.Callbacks {
                 override val tool get() = vm.tool.value
@@ -220,8 +221,8 @@ fun PageScreen(pageId: String, leaf: Leaf, active: Boolean, panSpread: (Float, F
                     android.util.Log.d("PaperInk", "finished n="+stroke.inputs.size+" ppm="+st.value.first)
                     vm.onInkFinished(stroke, kind, color, sizeMm, done)
                 }
-                override fun eraseMove(p: Pt) = vm.eraseMove(p)
-                override fun eraseEnd() { vm.eraseEnd() }
+                override fun eraseMove(p: Pt) { cursor = p; vm.eraseMove(p) }
+                override fun eraseEnd() { cursor = null; vm.eraseEnd() }
                 override fun lassoLoop(points: List<Pt>, finished: Boolean) {
                     if (finished) { vm.lassoPickLoop(points); loop = emptyList() } else loop = points
                 }
@@ -285,11 +286,18 @@ fun PageScreen(pageId: String, leaf: Leaf, active: Boolean, panSpread: (Float, F
                 }
             }
         }
-        AndroidView(
+        androidx.compose.runtime.key(vm) { AndroidView(
             factory = { InkLayerView(it, callbacks) },
             modifier = Modifier.fillMaxSize(),
             update = { v -> v.selectionAnchor = vm.lassoBounds()?.let { Pt(it.left, it.top) } },
-        )
+        ) }
+        cursor?.let { point ->
+            Canvas(Modifier.fillMaxSize()) {
+                drawCircle(Color(0x334490ED), vm.eraserRadius * ppm, toScreen(point))
+                drawCircle(Color(0xFF255EA8), vm.eraserRadius * ppm, toScreen(point),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
+            }
+        }
 
         // 스포이드 (DESIGN.md §5): 켜져 있으면 터치 층 위에서 누른 자리 색을 집어요
         if (tool == Tool.EYEDROPPER) EyedropperLayer(

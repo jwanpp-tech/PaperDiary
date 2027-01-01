@@ -226,7 +226,12 @@ class PageViewModel(private val g: AppGraph, val pageId: String) : ViewModel() {
 
     /** 한 획을 속지 좌표에서 f로 바꾼 뒤 새 주인 로컬로 저장 */
     private fun StrokeEntity.remapVia(f: (Pt) -> Pt, to: String?, sizeScale: Float = 1f) =
-        mapped({ p -> toLocal(to)(f(toPage(ownerId)(p))) }, sizeScale, pageId, to)
+        mapped({ p -> toLocal(to)(f(toPage(ownerId)(p))) }, sizeScale, pageId, to).let { moved ->
+            val center = pageBounds(listOf(moved))?.center
+            moved.copy(inkGroupId = center?.let { c ->
+                hitWidget(c)?.let { expenseGroup(it, it.frame().pageToLocal(c)) }
+            })
+        }
 
     // ── 저장 ──
     private suspend fun commitLocked(e: Edit) {
@@ -239,13 +244,13 @@ class PageViewModel(private val g: AppGraph, val pageId: String) : ViewModel() {
     fun undo() = viewModelScope.launch {
         repo.locked {
             val e = history.popUndo() ?: return@locked
-            runCatching { repo.applyEdit(e, forward = false) }.onFailure { history.restoreUndo(e) }
+            runCatching { repo.applyEdit(e, forward = false) }.onFailure { history.restoreUndo(e); toast.tryEmit("편집 이력을 적용하지 못했어요") }
         }
     }
     fun redo() = viewModelScope.launch {
         repo.locked {
             val e = history.popRedo() ?: return@locked
-            runCatching { repo.applyEdit(e, forward = true) }.onFailure { history.restoreRedo(e) }
+            runCatching { repo.applyEdit(e, forward = true) }.onFailure { history.restoreRedo(e); toast.tryEmit("편집 이력을 적용하지 못했어요") }
         }
     }
 
@@ -279,7 +284,8 @@ class PageViewModel(private val g: AppGraph, val pageId: String) : ViewModel() {
     }
 
     // ── 지우개: 한 번 긋는 동안 모아서 한 번에 (되돌리기 1건) ──
-    fun eraseMove(p: Pt, rMm: Float = 1.5f) {
+    val eraserRadius = 1.5f
+    fun eraseMove(p: Pt, rMm: Float = eraserRadius) {
         val r2 = rMm * rMm
         val hit = ink.value.filter { it.row.id !in erasing.value && it.pagePts.any { q -> (q.x - p.x).let { it * it } + (q.y - p.y).let { it * it } <= r2 } }
         if (hit.isNotEmpty()) erasing.value = erasing.value + hit.map { it.row.id }

@@ -8,6 +8,8 @@ import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.ui.draw.clipToBounds
 import app.paperdiary.core.geom.SpreadView
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -213,6 +215,12 @@ fun BinderScreen(diaryId: String, onClose: () -> Unit, openToday: Boolean = fals
                     }
                 },
                 actions = {
+                    active?.vm?.let { page ->
+                        val undo by page.history.canUndo.collectAsState()
+                        val redo by page.history.canRedo.collectAsState()
+                        IconButton({ page.undo() }, enabled = undo) { Icon(Icons.AutoMirrored.Filled.Undo, "실행취소") }
+                        IconButton({ page.redo() }, enabled = redo) { Icon(Icons.AutoMirrored.Filled.Redo, "다시 실행") }
+                    }
                     if (!freeform) IconButton({ vm.today(current, spine)?.let(::goTo) }) { Icon(Icons.Default.Today, "오늘") }
                     ViewToggle(two) { prefs.setTwoPage(it) }
                     Spacer(Modifier.width(8.dp))
