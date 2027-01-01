@@ -216,7 +216,7 @@ private fun DrawScope.moods(w: WidgetEntity, bw: Float, bh: Float, ppm: Float, s
  * 맨 밑 두 줄은 §6-3 주간 지출 합계 (§3-5 TBD-2: 회고 블록 밑 한 줄)
  */
 private fun DrawScope.retro(bw: Float, bh: Float, ppm: Float, style: RetroStyle, data: WeekData?) {
-    blockTitle("주간 회고", ppm, bw, note = if (style == RetroStyle.KPT) "KPT" else null)
+    blockTitle("주간 회고", ppm, bw, note = if (style == RetroStyle.KPT) "KPT · 설정" else "모양 · 도움말")
     val top = WeeklyGeom.HEAD_MM; val bottom = bh - WeeklyGeom.SUM_MM
     if (style == RetroStyle.KPT) {
         val h = (bottom - top) / 3

@@ -120,7 +120,7 @@ fun BinderScreen(diaryId: String, onClose: () -> Unit, openToday: Boolean = fals
     val dock by prefs.dock.collectAsState()
     val pinned by prefs.pinned.collectAsState()
 
-    // 두 면 보기: 펼침 k = 속지 (2k, 2k+1). 한 면 보기: 펼침 = 속지
+    // 두 쪽 템플릿 앞에 홀수 장이 있어도 양면은 함께 펼쳐요.
     val per = if (two) 2 else 1
     val groups = remember(spine, two) { app.paperdiary.core.binder.spreadsOf(spine, two) }
     fun spreadOf(leafIdx: Int) = groups.indexOfFirst { leafIdx in it }.coerceAtLeast(0)
@@ -137,6 +137,7 @@ fun BinderScreen(diaryId: String, onClose: () -> Unit, openToday: Boolean = fals
     val active by ActivePage.current.collectAsState()
 
     var menu by remember { mutableStateOf(false) }
+    var settingsOpen by remember { mutableStateOf(false) }
     var showWidgets by remember { mutableStateOf(false) }
     var pickTemplate by remember { mutableStateOf(false) }
     var chosen by remember { mutableStateOf<TemplateChoice?>(null) }          // 템플릿 고른 뒤 → 자리 고르기
@@ -226,6 +227,7 @@ fun BinderScreen(diaryId: String, onClose: () -> Unit, openToday: Boolean = fals
                     Box {
                         IconButton({ menu = true }) { Icon(Icons.Default.MoreHoriz, "속지 메뉴") }
                         DropdownMenu(menu, { menu = false }) {
+                            DropdownMenuItem({ Text("설정 · 백업") }, { menu = false; settingsOpen = true })
                             DropdownMenuItem({ Text("위젯 추가 · 다시 만들기") }, {
                                 menu = false
                                 showWidgets = true
@@ -348,6 +350,13 @@ fun BinderScreen(diaryId: String, onClose: () -> Unit, openToday: Boolean = fals
     }
 
     if (dockChooser) DockChooser(dock, pinned, onDock = { prefs.setDock(it) }, onPinned = { prefs.setPinned(it) }, onDismiss = { dockChooser = false })
+
+    if (settingsOpen) androidx.compose.ui.window.Dialog(
+        onDismissRequest = { settingsOpen = false },
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        app.paperdiary.ui.settings.SettingsScreen(onBack = { settingsOpen = false })
+    }
 
     if (showWidgets) androidx.compose.material3.AlertDialog(
         onDismissRequest = { showWidgets = false },

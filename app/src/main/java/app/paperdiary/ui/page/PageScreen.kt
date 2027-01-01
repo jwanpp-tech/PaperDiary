@@ -65,6 +65,7 @@ import app.paperdiary.core.pen.PenKind
 import app.paperdiary.data.db.FreeItemEntity
 import app.paperdiary.data.db.FreeKind
 import app.paperdiary.data.db.WidgetEntity
+import app.paperdiary.core.geom.PageUnits
 import app.paperdiary.graph
 import app.paperdiary.ink.InkCompat
 import app.paperdiary.ui.drawer.StickerDrawer
@@ -210,8 +211,14 @@ fun PageScreen(pageId: String, leaf: Leaf, active: Boolean, panSpread: (Float, F
                 override val penKind get() = vm.penKind.value
                 override val penColor get() = vm.pen.drawColor
                 override val penSizeMm get() = vm.pen.sizeMm
-                override fun screenToMm(x: Float, y: Float) = st.value.let { (s, ox0, oy0) -> app.paperdiary.core.geom.PageUnits(s, ox0, oy0).mm(x, y) }
-                override fun screenToWorld() = st.value.let { (s, ox0, oy0) -> Matrix().apply { postTranslate(-ox0, -oy0); postScale(1 / s, 1 / s) } }
+                override fun screenToMm(x: Float, y: Float) = st.value.let { (s, ox0, oy0) -> PageUnits(s, ox0, oy0).mm(x, y) }
+                override fun screenToWorld() = st.value.let { (s, left, top) ->
+                    val origin = PageUnits(s, left, top).mm(0f, 0f)
+                    Matrix().apply {
+                        setScale(1f / s, 1f / s)
+                        postTranslate(origin.x, origin.y)
+                    }
+                }
                 override fun mmPerPx() = 1 / st.value.first
                 override fun onInkFinished(stroke: androidx.ink.strokes.Stroke, kind: PenKind, color: Int, sizeMm: Float, done: () -> Unit) {
                     vm.onInkFinished(stroke, kind, color, sizeMm, done)
@@ -237,6 +244,16 @@ fun PageScreen(pageId: String, leaf: Leaf, active: Boolean, panSpread: (Float, F
                 override fun lassoMoveEnd(dx: Float, dy: Float) { vm.lassoMove(dx, dy) }
                 override fun lassoScaleEnd(k: Float) { vm.lassoBounds()?.let { vm.lassoScale(Pt(it.left, it.top), k) } }
                 override fun tap(p: Pt) {
+                    val widget = vm.hitWidget(p)
+                    val edit = vm.tool.value == Tool.SELECT
+                    if (widget != null && vm.hitItem(p) == null &&
+                        (edit || widget.type == app.paperdiary.data.db.WidgetType.RETRO ||
+                            (widget.type == app.paperdiary.data.db.WidgetType.MONTH_CAL && calendarAllowed))) {
+                        if (edit) vm.selection.value = Sel.Widget(widget.id)
+                        val (scale, left, top) = st.value
+                        menu = Target.OnWidget(widget) to Offset(left + p.x * scale, top + p.y * scale)
+                        return
+                    }
                     when (val r = vm.tap(p, calendarAllowed)) {
                         is TapResult.PickPhoto -> launchPhoto(r.widgetId)
                         TapResult.NeedCalendar -> askCalendar.launch(Manifest.permission.READ_CALENDAR)
@@ -403,9 +420,19 @@ private fun TargetMenu(
     when (t) {
         is Target.OnWidget -> {
             val w: WidgetEntity = t.w
-            MenuItem("옮기기 (손 도구)", close) { vm.tool.value = Tool.SELECT; vm.selection.value = Sel.Widget(w.id) }
+            if (w.type == app.paperdiary.data.db.WidgetType.MONTH_CAL) {
+                val bars by vm.monthBars.collectAsState()
+                MenuItem(if (bars) "날짜별 일정으로 보기" else "가로 바로 연결하기", close) {
+                    vm.setMonthBars(!bars)
+                }
+            }
+            if (!w.locked) MenuItem("옮기기 (손 도구)", close) {
+                vm.tool.value = Tool.SELECT
+                vm.selection.value = Sel.Widget(w.id)
+            }
             if (w.type.sizes.size > 1) MenuItem("크기 바꾸기", close) { vm.cycleSize(w.id) }
             if (w.type == app.paperdiary.data.db.WidgetType.RETRO) {          // §6-2 회고 모양 (모든 회고 칸에 같이 적용)
+                MenuItem("KPT 짧게 · 설명 보기", close) { vm.showRetroHelp() }
                 app.paperdiary.core.weekly.RetroStyle.entries.forEach { s ->
                     MenuItem("회고 모양: ${s.label}" + if (vm.retroStyle.value == s) " ✓" else "", close) { vm.setRetroStyle(s) }
                 }
