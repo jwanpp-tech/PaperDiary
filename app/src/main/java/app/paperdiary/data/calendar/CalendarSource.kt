@@ -47,7 +47,7 @@ class CalendarSource(private val ctx: Context) {
                             )
                         )
                     }
-                }
+                }.distinctBy { Triple(it.title.trim(), it.start, it.end) }   // 여러 캘린더에 같은 일정(예: 공휴일)이 있으면 한 번만
             }.orEmpty()
         }.getOrDefault(emptyList())
     }

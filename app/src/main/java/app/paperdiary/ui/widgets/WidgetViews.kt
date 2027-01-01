@@ -178,7 +178,9 @@ internal fun eventsOn(events: List<CalEvent>, d: LocalDate) = events.filter { !i
 
 internal fun DrawScope.eventChip(ev: CalEvent, x: Float, y: Float, w: Float, ppm: Float) {
     drawRoundRect(Color(ev.color).copy(alpha = 0.22f), Offset(x * ppm, y * ppm), Size(w * ppm, 3.4f * ppm), CornerRadius(0.8f * ppm))
-    val t = if (ev.allDay) ev.title else "%d:%02d %s".format(ev.start.hour, ev.start.minute, ev.title)
+    val time = "%d:%02d".format(ev.start.hour, ev.start.minute)
+    // 제목에 이미 시각이 들어 있으면(예: '20:50 가요대제전') 다시 붙이지 않아요
+    val t = if (ev.allDay || ev.title.trimStart().startsWith(time) || ev.title.trimStart().startsWith("0$time")) ev.title else "$time ${ev.title}"
     text(t, x + 0.8f, y + 2.6f, ppm, 2.5f, PaperColors.Body, maxWidthMm = w - 1.6f)
 }
 
