@@ -64,10 +64,53 @@ data class ExpenseSummary(
 }
 
 object ExpenseInk {
+    private val korean = Regex("[0-9일이삼사오육칠팔구십백천만]+")
+    private fun readUnits(raw: String): Long? {
+        val parts = raw.split('만')
+        if (parts.size > 2) return null
+        fun section(s: String): Long? {
+            var sum = 0L
+            var last = 10000
+            var start = 0
+            fun number(t: String): Long? {
+                val digit = "일이삼사오육칠팔구".indexOf(t)
+                return if (t.length == 1 && digit >= 0) digit + 1L else t.toLongOrNull()
+            }
+            for ((i, c) in s.withIndex()) {
+                val unit = when (c) { '천' -> 1000; '백' -> 100; '십' -> 10; else -> continue }
+                if (unit >= last) return null
+                val n = if (start == i) 1L else number(s.substring(start, i)) ?: return null
+                if (n !in 1..9) return null
+                sum += n * unit
+                last = unit
+                start = i + 1
+            }
+            val rest = if (start == s.length) 0L else number(s.substring(start)) ?: return null
+            return if (rest < last) sum + rest else null
+        }
+        val high = if (parts.size == 1) 0L else if (parts.first().isEmpty()) 1L else section(parts.first()) ?: return null
+        return high * 10000 + (section(parts.last()) ?: return null)
+    }
+
+    fun choose(texts: List<String>): Pair<Long?, ExpenseState> {
+        val check = null to ExpenseState.NEEDS_CHECK
+        if (texts.firstOrNull()?.any { it in "-−환불" } == true) return check
+        val amounts = texts.map(::parse).filter { it.second == ExpenseState.RECOGNIZED }
+            .mapNotNull { it.first }.distinct()
+        val best = amounts.maxByOrNull { it.toString().length } ?: return check
+        return best to if (amounts.size == 1 && best > 0) ExpenseState.RECOGNIZED else ExpenseState.NEEDS_CHECK
+    }
+
     private val token = Regex("""[0-9][0-9,.]*[천만]?원?""")
     fun parse(text: String): Pair<Long?, ExpenseState> {
         val check = null to ExpenseState.NEEDS_CHECK
         if (text.any { it in "-−환불" }) return check
+        val compact = text.trim().removeSuffix("원").filterNot { it.isWhitespace() }
+        if (korean.matches(compact) && compact.any { !it.isDigit() } &&
+            !compact.matches(Regex("[0-9]+[천만]"))) {
+            if (compact.none { it in "십백천만" } && !text.trim().endsWith("원")) return check
+            return (readUnits(compact) ?: return check) to ExpenseState.RECOGNIZED
+        }
         val matches = token.findAll(text.replace(Regex("""\s+(?=[천만원])"""), "")).toList()
         val raw = matches.lastOrNull()?.value?.removeSuffix("원") ?: return check
         val scale = when (raw.last()) { '천' -> 3; '만' -> 4; else -> 0 }

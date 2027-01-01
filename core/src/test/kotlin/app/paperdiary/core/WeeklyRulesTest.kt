@@ -15,6 +15,20 @@ import org.junit.Test
 
 /** DESIGN.md §6-3 합계 · §6-4 mood 범위 */
 class WeeklyRulesTest {
+    @Test fun mixedAmounts() {
+        for ((text, value) in mapOf("칠천" to 7000L, "칠천원" to 7000L, "만오천" to 15000L,
+            "삼만 이천오백" to 32500L, "천이백원" to 1200L, "3만5천" to 35000L, "일십" to 10L))
+            assertEquals(value to RECOGNIZED, app.paperdiary.core.weekly.ExpenseInk.parse(text))
+    }
+
+    @Test fun uncertainCandidatesStayOutOfTotal() {
+        val ink = app.paperdiary.core.weekly.ExpenseInk
+        assertEquals(7000L to RECOGNIZED, ink.choose(listOf("?", "칠천원", "7000")))
+        assertEquals(7000L to NEEDS_CHECK, ink.choose(listOf("0", "700", "7000")))
+        for (s in listOf("0", "백천", "만만", "칠칠천", "환불 칠천"))
+            assertEquals(NEEDS_CHECK, ink.choose(listOf(s)).second)
+    }
+
     @Test fun newInkImmediatelyChangesWeeklyTotal() {
         val rows = mutableListOf<Pair<Long?, app.paperdiary.core.db.ExpenseState>>(100L to CONFIRMED)
         for (s in listOf("4500", "4,500", "4500원", "4.5천", "1만", "-500", "2개 3000", "메모", "1.5"))

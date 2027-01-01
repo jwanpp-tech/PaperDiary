@@ -189,7 +189,7 @@ class WeeklyRepo(private val db: AppDatabase) {
                 if (!manager.isModelDownloaded(model).await())
                     manager.download(model, DownloadConditions.Builder().requireWifi().build()).await()
                 val texts = recognizer.recognize(ink.build()).await().candidates.map { it.text }
-                val (amount, state) = ExpenseInk.parse(texts.firstOrNull().orEmpty())
+                val (amount, state) = ExpenseInk.choose(texts)
                 putExpense(date, group, amount, state, texts.take(3).joinToString(" / "))
             } catch (e: CancellationException) {
                 throw e
