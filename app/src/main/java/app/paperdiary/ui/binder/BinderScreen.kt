@@ -320,12 +320,13 @@ fun BinderScreen(diaryId: String, onClose: () -> Unit, openToday: Boolean = fals
                         beyondViewportPageCount = 1, userScrollEnabled = false,
                     ) { s ->
                         val ls = leavesOf(s)
-                        Box(Modifier.fillMaxSize()) {
+                        Box(Modifier.fillMaxSize().clipToBounds()) {
+                            if (two && left + pw < viewportW && left + pw + gap > 0f) {
+                                BindingSpine(left + pw, top, gap, ph, z)
+                            }
                             for (side in 0 until per) {
                                 val x = left + side * (pw + gap)
-                                if (side == 1) Box(Modifier.offset { IntOffset((x-gap).roundToInt(), top.roundToInt()) }) {
-                                    BindingSpine(spineW * z, pageH * z)
-                                }
+
                                 // Limit the live Ink surface to the visible intersection.
                                 val vx = x.roundToInt().coerceAtLeast(0)
                                 val vy = top.roundToInt().coerceAtLeast(0)
@@ -452,15 +453,15 @@ private fun ViewToggle(two: Boolean, onChange: (Boolean) -> Unit) {
 
 /** 두 면 사이 제본 + 링 */
 @Composable
-private fun BindingSpine(w: Dp, h: Dp) {
-    Canvas(Modifier.size(w, h)) {
-        drawRect(PaperColors.Line)   // 그라데이션 없이 (DESIGN.md §1)
+private fun BindingSpine(x: Float, top: Float, gap: Float, height: Float, zoom: Float) {
+    Canvas(Modifier.fillMaxSize()) {
+        drawRect(PaperColors.Line, Offset(x, top), Size(gap, height))   // 그라데이션 없이 (DESIGN.md §1)
         val n = 6
         for (k in 0 until n) {
-            val cy = size.height * (k + 1) / (n + 1)
-            val rw = size.width * 1.6f; val rh = 10.dp.toPx()
-            drawRoundRect(PaperColors.Desk, Offset(size.width / 2 - rw / 2, cy - rh / 2), Size(rw, rh), CornerRadius(rh / 2))
-            drawRoundRect(PaperColors.Muted, Offset(size.width / 2 - rw / 2, cy - rh / 2), Size(rw, rh), CornerRadius(rh / 2), style = Stroke(2.dp.toPx()))
+            val cy = top + height * (k + 1) / (n + 1)
+            val rw = gap * 1.6f; val rh = 10.dp.toPx() * zoom
+            drawRoundRect(PaperColors.Desk, Offset(x + gap / 2 - rw / 2, cy - rh / 2), Size(rw, rh), CornerRadius(rh / 2))
+            drawRoundRect(PaperColors.Muted, Offset(x + gap / 2 - rw / 2, cy - rh / 2), Size(rw, rh), CornerRadius(rh / 2), style = Stroke(2.dp.toPx()))
         }
     }
 }

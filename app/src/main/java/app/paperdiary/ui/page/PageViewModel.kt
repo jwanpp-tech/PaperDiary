@@ -272,13 +272,13 @@ class PageViewModel(private val g: AppGraph, val pageId: String) : ViewModel() {
 
     fun confirmExpense(group: String, amount: Long) = viewModelScope.launch { g.weekly.confirmExpense(group, amount) }
 
-    fun onInkFinished(stroke: Stroke, kind: PenKind, color: Int, sizeMm: Float, done: () -> Unit) = viewModelScope.launch {
+    fun onInkFinished(stroke: Stroke, kind: PenKind, color: Int, sizeMm: Float, startedAt: Long, done: () -> Unit) = viewModelScope.launch {
         try {
             val c = Box.of(InkCompat.inputsOf(stroke).points.map { it.pt })?.center ?: return@launch
             val owner = ownerAt(c)
             val inputs = withContext(Dispatchers.Default) { InkCompat.inputsOf(stroke) { x, y -> toLocal(owner)(Pt(x, y)).let { it.x to it.y } } }
             val group = hitWidget(c)?.let { expenseGroup(it, it.frame().pageToLocal(c)) }
-            val row = repo.newStroke(pageId, owner, inputs, kind, color, sizeMm).copy(inkGroupId = group)
+            val row = repo.newStroke(pageId, owner, inputs, kind, color, sizeMm).copy(inkGroupId = group, createdAt = startedAt)
             repo.locked { commitLocked(Edit(added = listOf(row))) }
         } finally { done() }
     }

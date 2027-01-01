@@ -34,7 +34,7 @@ class InkLayerView(ctx: Context, var cb: Callbacks) : FrameLayout(ctx) {
         fun screenToWorld(): Matrix
         fun mmPerPx(): Float
 
-        fun onInkFinished(stroke: Stroke, kind: PenKind, color: Int, sizeMm: Float, done: () -> Unit)
+        fun onInkFinished(stroke: Stroke, kind: PenKind, color: Int, sizeMm: Float, startedAt: Long, done: () -> Unit)
         fun eraseMove(p: Pt)
         fun eraseEnd()
 
@@ -59,6 +59,7 @@ class InkLayerView(ctx: Context, var cb: Callbacks) : FrameLayout(ctx) {
     private enum class Mode { NONE, DRAW, ERASE, LOOP, MOVE_SEL, SCALE_SEL, FINGER }
 
     val strokes = InProgressStrokesView(ctx)
+    private val started = mutableMapOf<InProgressStrokeId, Long>()
     private val meta = HashMap<InProgressStrokeId, Triple<PenKind, Int, Float>>()
 
     private var mode = Mode.NONE
@@ -75,7 +76,7 @@ class InkLayerView(ctx: Context, var cb: Callbacks) : FrameLayout(ctx) {
         InkCompat.onFinished(strokes) { done ->
             done.forEach { (id, stroke) ->
                 val (k, c, s) = meta.remove(id) ?: return@forEach
-                cb.onInkFinished(stroke, k, c, s) { post { InkCompat.remove(strokes, setOf(id)) } }
+                cb.onInkFinished(stroke, k, c, s, started.remove(id) ?: System.currentTimeMillis()) { post { InkCompat.remove(strokes, setOf(id)) } }
             }
         }
     }
@@ -146,7 +147,7 @@ class InkLayerView(ctx: Context, var cb: Callbacks) : FrameLayout(ctx) {
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 val (k, c, s) = Triple(cb.penKind, cb.penColor, cb.penSizeMm)
-                strokeId = InkCompat.start(strokes, e, pointerId, InkCompat.brush(k, c, s), cb.screenToWorld()).also { meta[it] = Triple(k, c, s) }
+                strokeId = InkCompat.start(strokes, e, pointerId, InkCompat.brush(k, c, s), cb.screenToWorld()).also { meta[it] = Triple(k, c, s); started[it] = System.currentTimeMillis() - (android.os.SystemClock.uptimeMillis() - e.eventTime) }
                 requestUnbufferedDispatch(e)
             }
             MotionEvent.ACTION_MOVE -> strokeId?.let { if (i >= 0) InkCompat.add(strokes, e, pointerId, it) }
@@ -158,7 +159,7 @@ class InkLayerView(ctx: Context, var cb: Callbacks) : FrameLayout(ctx) {
     }
 
     private fun cancelStroke(e: MotionEvent) {
-        strokeId?.let { InkCompat.cancel(strokes, it, e); meta.remove(it) }
+        strokeId?.let { InkCompat.cancel(strokes, it, e); meta.remove(it); started.remove(it) }
         strokeId = null; mode = Mode.NONE
     }
 

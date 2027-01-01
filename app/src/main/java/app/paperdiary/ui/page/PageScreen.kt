@@ -217,9 +217,9 @@ fun PageScreen(pageId: String, leaf: Leaf, active: Boolean, panSpread: (Float, F
                     }
                 }
                 override fun mmPerPx() = 1 / st.value.first
-                override fun onInkFinished(stroke: androidx.ink.strokes.Stroke, kind: PenKind, color: Int, sizeMm: Float, done: () -> Unit) {
+                override fun onInkFinished(stroke: androidx.ink.strokes.Stroke, kind: PenKind, color: Int, sizeMm: Float, startedAt: Long, done: () -> Unit) {
                     android.util.Log.d("PaperInk", "finished n="+stroke.inputs.size+" ppm="+st.value.first)
-                    vm.onInkFinished(stroke, kind, color, sizeMm, done)
+                    vm.onInkFinished(stroke, kind, color, sizeMm, startedAt, done)
                 }
                 override fun eraseMove(p: Pt) { cursor = p; vm.eraseMove(p) }
                 override fun eraseEnd() { cursor = null; vm.eraseEnd() }
@@ -481,9 +481,14 @@ private fun TargetMenu(
         is Target.Empty -> {
             if (canPaste) MenuItem("붙이기", close) { vm.paste(t.at) }
             WIDGET_MENU.forEach { (type, label) ->
-                MenuItem("위젯 추가 · $label", close) {
-                    vm.addWidget(type) { id -> if (type.isPhoto) onPhoto(id) }
-                }
+                DropdownMenuItem(
+                    text = { Text(label) },
+                    leadingIcon = { WidgetThumbnail(type) },
+                    onClick = {
+                        close()
+                        vm.addWidget(type) { id -> if (type.isPhoto) onPhoto(id) }
+                    },
+                )
             }
             MenuItem("글상자 넣기", close) { onText(t.at) }
             if (StrokeClipboard.clip.value != null) MenuItem("클립보드 비우기", close) { StrokeClipboard.cancel() }
@@ -493,3 +498,20 @@ private fun TargetMenu(
 
 @Composable
 private fun MenuItem(label: String, close: () -> Unit, f: () -> Unit) = DropdownMenuItem({ Text(label) }, { close(); f() })
+
+@Composable
+private fun WidgetThumbnail(type: app.paperdiary.data.db.WidgetType) {
+    val (cols, rows) = type.sizes.first()
+    val widget = remember(type) { WidgetEntity("preview", "", type, 0, 0, cols, rows) }
+    val look = remember { WidgetLook(LocalDate.now(), emptyList(), false, null, null, System.currentTimeMillis()) }
+    Canvas(Modifier.size(112.dp, 80.dp).padding(4.dp)) {
+        val b = widget.box()
+        val scale = minOf(size.width / b.width, size.height / b.height)
+        translate((size.width - b.width * scale) / 2, (size.height - b.height * scale) / 2) {
+            val bounds = androidx.compose.ui.geometry.Size(b.width * scale, b.height * scale)
+            drawRect(PaperColors.Paper, size = bounds)
+            drawWidget(widget, scale, look)
+            drawRect(PaperColors.Line, size = bounds, style = Stroke(1.dp.toPx()))
+        }
+    }
+}
