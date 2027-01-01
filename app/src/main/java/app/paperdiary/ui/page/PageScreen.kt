@@ -181,7 +181,7 @@ fun PageScreen(pageId: String, leaf: Leaf, active: Boolean, panSpread: (Float, F
                 ink.forEach { item ->
                     if (item.row.id in hidden) return@forEach
                     val m = Matrix()
-                    item.row.ownerId?.let(byId::get)?.let { w ->
+                    item.row.ownerId?.let(app.paperdiary.core.CalendarInk::base)?.let(byId::get)?.let { w ->
                         val b = w.box()
                         m.postTranslate(b.left, b.top); m.postRotate(w.angle, b.center.x, b.center.y)
                         if (selection == Sel.Widget(w.id)) itemPreview?.let { d -> m.postTranslate(d.x, d.y) }

@@ -224,7 +224,7 @@ class BinderRepo(private val db: AppDatabase, private val weekStart: StateFlow<D
             val wMap = widgets.associate { it.id to uuid() }
             dao.upsertWidgets(widgets.map { it.copy(id = wMap.getValue(it.id), pageId = id) })
             dao.upsertItems(dao.itemsOf(srcId).map { it.copy(id = uuid(), pageId = id) })
-            dao.upsertStrokes(dao.strokesOfNow(srcId).map { it.copy(id = uuid(), pageId = id, ownerId = it.ownerId?.let(wMap::get)) })
+            dao.upsertStrokes(dao.strokesOfNow(srcId).map { it.copy(id = uuid(), pageId = id, ownerId = it.ownerId?.let { owner -> wMap[app.paperdiary.core.CalendarInk.base(owner)]?.let { mapped -> app.paperdiary.core.CalendarInk.remap(owner, mapped) } }) })
         }
     }
 

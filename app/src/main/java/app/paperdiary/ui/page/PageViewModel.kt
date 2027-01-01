@@ -1,5 +1,6 @@
 package app.paperdiary.ui.page
 
+import app.paperdiary.core.CalendarInk
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.ink.strokes.Stroke
@@ -176,13 +177,16 @@ class PageViewModel(private val g: AppGraph, val pageId: String) : ViewModel() {
     private fun keyOf(r: StrokeEntity) = "${r.id}|${r.colorArgb}|${r.sizeMm}|${r.inputs.contentHashCode()}"
 
     /** ⑨-4 그리는 순서: 형광펜(0) → 펜(1), 같은 층은 쓴 순서 */
+    // Dated pages have a fixed date. Only widgets with a movable anchor need a suffix.
+    private fun WidgetEntity.anchor() = if (type.isCalendar) calendarDate(null) else null
+
     val ink: StateFlow<List<InkItem>> = combine(repo.strokes(pageId), widgets) { rows, ws ->
         val byId = ws.associateBy { it.id }
         val keep = HashSet<String>()
-        rows.sortedWith(compareBy({ it.layer }, { it.createdAt })).map { r ->
+        rows.filter { row -> row.ownerId?.let { CalendarInk.visible(it, byId[CalendarInk.base(it)]?.anchor()) } ?: true }.sortedWith(compareBy({ it.layer }, { it.createdAt })).map { r ->
             val k = keyOf(r).also(keep::add)
             val s = strokeCache.getOrPut(k) { InkCompat.stroke(PenKind.ofFamily(r.brushFamily), r.colorArgb, r.sizeMm, r.inputs) }
-            val f = r.ownerId?.let(byId::get)?.frame()
+            val f = r.ownerId?.let(CalendarInk::base)?.let(byId::get)?.frame()
             InkItem(r, s, InputCodec.points(r.inputs).map { p -> f?.localToPage(p) ?: p })
         }.also { strokeCache.keys.retainAll(keep) }
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
@@ -209,7 +213,7 @@ class PageViewModel(private val g: AppGraph, val pageId: String) : ViewModel() {
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 
     // ── 좌표 (⑩-6) ──
-    private fun widget(id: String?) = id?.let { i -> widgets.value.firstOrNull { it.id == i } }
+    private fun widget(id: String?) = id?.let { i -> widgets.value.firstOrNull { it.id == CalendarInk.base(i) } }
     private fun toPage(owner: String?): (Pt) -> Pt = widget(owner)?.frame()?.let { f -> { p: Pt -> f.localToPage(p) } } ?: { it }
     private fun toLocal(owner: String?): (Pt) -> Pt = widget(owner)?.frame()?.let { f -> { p: Pt -> f.pageToLocal(p) } } ?: { it }
 
@@ -217,7 +221,8 @@ class PageViewModel(private val g: AppGraph, val pageId: String) : ViewModel() {
     private fun WidgetEntity.contentHit(p: Pt) = Grid.insideWidget(frame().pageToLocal(p), box().width, box().height)
 
     private fun ownerAt(c: Pt): String? =
-        widgets.value.filter { !it.locked }.sortedByDescending { it.z }.firstOrNull { it.contentHit(c) }?.id
+        widgets.value.filter { !it.locked || it.anchor() != null }.sortedByDescending { it.z }
+            .firstOrNull { it.contentHit(c) }?.let { CalendarInk.owner(it.id, it.anchor()) }
 
     private fun StrokeEntity.mapped(f: (Pt) -> Pt, sizeScale: Float = 1f, page: String = pageId, owner: String? = ownerId, newId: Boolean = false) =
         copy(
@@ -245,12 +250,14 @@ class PageViewModel(private val g: AppGraph, val pageId: String) : ViewModel() {
     private fun commit(e: Edit) = viewModelScope.launch { repo.locked { commitLocked(e) } }
 
     fun undo() = viewModelScope.launch {
+        clearLasso()
         repo.locked {
             val e = history.popUndo() ?: return@locked
             runCatching { repo.applyEdit(e, forward = false) }.onFailure { history.restoreUndo(e); toast.tryEmit("편집 이력을 적용하지 못했어요") }
         }
     }
     fun redo() = viewModelScope.launch {
+        clearLasso()
         repo.locked {
             val e = history.popRedo() ?: return@locked
             runCatching { repo.applyEdit(e, forward = true) }.onFailure { history.restoreRedo(e); toast.tryEmit("편집 이력을 적용하지 못했어요") }
@@ -354,8 +361,8 @@ class PageViewModel(private val g: AppGraph, val pageId: String) : ViewModel() {
         val ws = if (srcPage == pageId) widgets.value else repo.widgetsOf(srcPage)
         val byId = ws.associateBy { it.id }
         val owners = rows.map { it.ownerId }.toSet()
-        if (owners.any { it != null && it !in byId }) return null                      // 원본 위젯이 사라졌으면 중단
-        return owners.associateWith { o -> o?.let { byId.getValue(it).frame() }?.let { f -> { p: Pt -> f.localToPage(p) } } ?: { p: Pt -> p } }
+        if (owners.any { it != null && CalendarInk.base(it) !in byId }) return null                      // 원본 위젯이 사라졌으면 중단
+        return owners.associateWith { o -> o?.let { byId.getValue(CalendarInk.base(it)).frame() }?.let { f -> { p: Pt -> f.localToPage(p) } } ?: { p: Pt -> p } }
     }
 
     /** ⑩-4 (#231·#233 고친 판) 빈 곳 길게 누르기 → 붙이기. 누른 곳이 묶음 가운데 */
@@ -413,7 +420,8 @@ class PageViewModel(private val g: AppGraph, val pageId: String) : ViewModel() {
     fun shiftCalendar(id: String, n: Long) = viewModelScope.launch {
         repo.locked {
             if (page.value?.date != null) return@locked
-            val w = widgets.value.firstOrNull { it.id == id } ?: return@locked
+            val all = repo.widgetsOf(pageId)
+            val w = all.firstOrNull { it.id == id } ?: return@locked
             val d = w.calendarDate(null) ?: return@locked
             // 주간 일정 왼쪽·오른쪽은 같이, 위클리 블록끼리도 같이 (같은 주를 보던 것만)
             fun family(t: WidgetType) = when {
@@ -422,9 +430,17 @@ class PageViewModel(private val g: AppGraph, val pageId: String) : ViewModel() {
                 else -> 0
             }
             val fam = family(w.type)
-            val before = widgets.value.filter { it.id == id || (fam != 0 && it.payload == w.payload && family(it.type) == fam) }
+            val before = all.filter { it.id == id || (fam != 0 && it.payload == w.payload && family(it.type) == fam) }
             val after = before.map { it.copy(payload = w.type.calendarStep(d, n).toString()) }
-            commitLocked(Edit(wBefore = before, wAfter = after))
+            val anchors = before.filter { it.anchor() != null }.associateBy { it.id }
+            val legacy = if (anchors.isEmpty()) emptyList() else repo.dao.strokesOfNow(pageId)
+                .filter { it.ownerId in anchors }
+            val dated = legacy.map { row ->
+                val source = anchors.getValue(requireNotNull(row.ownerId))
+                row.copy(ownerId = CalendarInk.owner(source.id, source.anchor()))
+            }
+            clearLasso()
+            commitLocked(Edit(removed = legacy, added = dated, wBefore = before, wAfter = after))
         }
     }
 

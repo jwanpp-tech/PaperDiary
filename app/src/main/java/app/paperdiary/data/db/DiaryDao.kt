@@ -19,7 +19,7 @@ interface DiaryDao {
     @Query("SELECT * FROM StrokeEntity WHERE id IN (:ids)")
     suspend fun strokeRows(ids: List<String>): List<StrokeEntity>
 
-    @Query("SELECT * FROM StrokeEntity WHERE pageId = :pageId AND ownerId = :ownerId")
+    @Query("SELECT * FROM StrokeEntity WHERE pageId = :pageId AND (ownerId = :ownerId OR instr(ownerId, :ownerId || '#') = 1)")
     suspend fun strokesOwnedBy(pageId: String, ownerId: String): List<StrokeEntity>
 
     @Upsert suspend fun upsertStrokes(rows: List<StrokeEntity>)
