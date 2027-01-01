@@ -49,7 +49,7 @@ interface DiaryDao {
     @Query("SELECT * FROM PageEntity WHERE diaryId = :d AND kind = 'FREE' AND trashedAt IS NULL")
     fun freePages(d: String): Flow<List<PageEntity>>
 
-    @Query("SELECT * FROM PageEntity WHERE kind = 'FREE' AND trashedAt IS NOT NULL ORDER BY trashedAt DESC")
+    @Query("SELECT * FROM PageEntity WHERE trashedAt IS NOT NULL ORDER BY trashedAt DESC")
     fun trashedPages(): Flow<List<PageEntity>>
 
     @Query("SELECT * FROM PageEntity WHERE trashedAt IS NOT NULL AND trashedAt < :before")
@@ -91,6 +91,16 @@ interface DiaryDao {
     @Query("SELECT * FROM DiaryEntity ORDER BY shelfOrder, createdAt") fun diaries(): Flow<List<DiaryEntity>>
     @Query("SELECT * FROM DiaryEntity WHERE id = :id") fun diary(id: String): Flow<DiaryEntity?>
     @Query("SELECT * FROM DiaryEntity WHERE id = :id") suspend fun diaryNow(id: String): DiaryEntity?
+    @Query("SELECT * FROM PageEntity WHERE diaryId = :id") fun bookPages(id: String): Flow<List<PageEntity>>
+    @Query("SELECT * FROM PageEntity WHERE diaryId = :id") suspend fun bookRows(id: String): List<PageEntity>
+    @Query("DELETE FROM DiaryEntity WHERE id = :id") suspend fun deleteBook(id: String)
+    @Query("UPDATE DiaryEntity SET name = :name WHERE id = :id") suspend fun nameBook(id: String, name: String)
+    @Query("SELECT * FROM MetaEntity WHERE instr(`key`, :prefix) = 1") fun flags(prefix: String): Flow<List<MetaEntity>>
+    @Query("DELETE FROM MetaEntity WHERE instr(`key`, :prefix) = 1") suspend fun clearFlags(prefix: String)
+    @Query("DELETE FROM MetaEntity WHERE `key` = :key") suspend fun clearFlag(key: String)
+    @Query("DELETE FROM expense WHERE ink_group_id IN (SELECT inkGroupId FROM StrokeEntity WHERE pageId = :id) AND NOT EXISTS (SELECT 1 FROM StrokeEntity WHERE pageId != :id AND inkGroupId = expense.ink_group_id)")
+    suspend fun clearPageExpenses(id: String)
+
     @Upsert suspend fun upsertDiary(d: DiaryEntity)
     @Query("UPDATE DiaryEntity SET lastPageKey = :key WHERE id = :id") suspend fun setLastPage(id: String, key: String)
 

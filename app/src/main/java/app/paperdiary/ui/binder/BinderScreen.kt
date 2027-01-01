@@ -3,6 +3,7 @@ package app.paperdiary.ui.binder
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
@@ -145,6 +146,9 @@ fun BinderScreen(diaryId: String, onClose: () -> Unit, openToday: Boolean = fals
     var pickTemplate by remember { mutableStateOf(false) }
     var chosen by remember { mutableStateOf<TemplateChoice?>(null) }          // 템플릿 고른 뒤 → 자리 고르기
     var tocFor by remember { mutableStateOf<TocRequest?>(null) }              // 목차 화면이 열려 있으면 결과 받을 곳
+    val hidden by remember(diaryId) { g.binder.hidden(diaryId) }.collectAsState(emptySet())
+    var indexMenu by remember { mutableStateOf<Leaf?>(null) }
+    var eraseOf by remember { mutableStateOf<Leaf?>(null) }
     var renameOf by remember { mutableStateOf<Leaf?>(null) }
     var dailyPick by remember { mutableStateOf(false) }
     var dockChooser by remember { mutableStateOf(false) }
@@ -249,6 +253,13 @@ fun BinderScreen(diaryId: String, onClose: () -> Unit, openToday: Boolean = fals
                                 })
                                 DropdownMenuItem({ Text("복제") }, { menu = false; vm.duplicate(diary, current, spine) })
                                 DropdownMenuItem({ Text("휴지통으로") }, { menu = false; vm.trash(diary, current) })
+                            }
+                            if (current != null) {
+                                if (current.key in hidden) DropdownMenuItem({ Text("인덱스에 다시 표시") }, {
+                                    menu = false
+                                    scope.launch { g.binder.hide(diaryId, current.key, false) }
+                                })
+                                DropdownMenuItem({ Text("완전히 지우기") }, { menu = false; eraseOf = current })
                             }
                             if (current != null) DropdownMenuItem({ Text("이 속지를 템플릿으로") }, {
                                 menu = false; vm.saveAsTemplate(diary, current, current.label)
@@ -364,7 +375,7 @@ fun BinderScreen(diaryId: String, onClose: () -> Unit, openToday: Boolean = fals
                             }
                         }
                     }
-                    PageIndex(spine, shown.toSet(), Modifier.width(tabsW).height(pageH), onJump = ::goTo, onAdd = { pickTemplate = true })
+                    PageIndex(spine, shown.toSet(), Modifier.width(tabsW).height(pageH), hidden = hidden, onHold = { indexMenu = it }, onJump = ::goTo, onAdd = { pickTemplate = true })
                 }
             }
         }
@@ -419,11 +430,39 @@ fun BinderScreen(diaryId: String, onClose: () -> Unit, openToday: Boolean = fals
             onDismiss = { tocFor = null })
     }
 
+    indexMenu?.let { leaf ->
+        AlertDialog({ indexMenu = null }, title = { Text(leaf.label) }, text = {
+            Column {
+                TextButton({ indexMenu = null; renameOf = leaf }) { Text("이름 바꾸기") }
+                if (leaf.isFree) TextButton({
+                    indexMenu = null
+                    tocFor = TocRequest(exclude = leaf.key) { at -> vm.moveFree(diary, leaf, at) }
+                }) { Text("옮기기 (목차에서)") }
+                TextButton({
+                    indexMenu = null
+                    scope.launch { g.binder.hide(diaryId, leaf.key, true) }
+                }) { Text("인덱스에서 빼기 · 속지는 유지") }
+                TextButton({
+                    indexMenu = null
+                    scope.launch { g.binder.trash(g.binder.open(diary, leaf)) }
+                }) { Text("속지 지우기 · 휴지통으로") }
+            }
+        }, confirmButton = { TextButton({ indexMenu = null }) { Text("닫기") } })
+    }
+    eraseOf?.let { leaf ->
+        AlertDialog({ eraseOf = null }, title = { Text("속지를 완전히 지울까요?") },
+            text = { Text(leaf.label + "의 필기와 위젯을 휴지통 없이 지워요. 되돌릴 수 없어요.") },
+            confirmButton = { TextButton({
+                eraseOf = null
+                scope.launch { g.binder.erasePages(listOf(g.binder.open(diary, leaf)), false) }
+            }) { Text("완전히 지우기") } },
+            dismissButton = { TextButton({ eraseOf = null }) { Text("취소") } })
+    }
     renameOf?.let { leaf ->
         var t by remember(leaf.key) { mutableStateOf(leaf.label) }
         AlertDialog({ renameOf = null }, title = { Text("제목 바꾸기") },
             text = { OutlinedTextField(t, { t = it }, singleLine = true) },
-            confirmButton = { TextButton({ vm.rename(diary, leaf, t); renameOf = null }) { Text("바꾸기") } },
+            confirmButton = { TextButton({ scope.launch { g.binder.rename(g.binder.open(diary, leaf), t) }; renameOf = null }) { Text("바꾸기") } },
             dismissButton = { TextButton({ renameOf = null }) { Text("취소") } })
     }
 
@@ -477,9 +516,10 @@ private fun BindingSpine(x: Float, top: Float, gap: Float, height: Float, zoom: 
  * 기간 다이어리는 달 칸막이만, 기간 없는 다이어리는 모든 페이지를 보여 줘요. 펼친 쪽 탭은 강조색(파랑)으로 더 튀어나와요.
  */
 @Composable
-private fun PageIndex(spine: List<Leaf>, shown: Set<Int>, modifier: Modifier, onJump: (Int) -> Unit, onAdd: () -> Unit) {
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+private fun PageIndex(spine: List<Leaf>, shown: Set<Int>, modifier: Modifier, hidden: Set<String>, onHold: (Leaf) -> Unit, onJump: (Int) -> Unit, onAdd: () -> Unit) {
     val dated = spine.any { it.kind == PageKind.DIVIDER }
-    val entries = spine.indices.filter { !dated || spine[it].kind == PageKind.DIVIDER }
+    val entries = spine.indices.filter { spine[it].key !in hidden && (!dated || spine[it].kind == PageKind.DIVIDER) }
     // 기간 다이어리: 지금 펼친 쪽이 속한 달 칸막이를 '지금'으로
     val currentEntries: Set<Int> = if (!dated) shown else shown.mapNotNull { s -> entries.lastOrNull { it <= s } }.toSet()
     Column(modifier.verticalScroll(rememberScrollState()).padding(top = 28.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -489,7 +529,7 @@ private fun PageIndex(spine: List<Leaf>, shown: Set<Int>, modifier: Modifier, on
             Box(
                 Modifier.width(if (on) 96.dp else 78.dp).height(44.dp).clip(PaperShapes.Tab)
                     .background(if (on) PaperColors.Accent else PaperColors.Paper).border(1.dp, if (on) PaperColors.Accent else PaperColors.Line, PaperShapes.Tab)
-                    .clickable { onJump(i) }.padding(start = 10.dp, end = 8.dp),
+                    .combinedClickable(onClick = { onJump(i) }, onLongClick = { onHold(leaf) }).padding(start = 10.dp, end = 8.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {
                 Text(leaf.label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,

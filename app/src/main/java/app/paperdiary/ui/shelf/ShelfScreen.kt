@@ -3,6 +3,7 @@ package app.paperdiary.ui.shelf
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -60,11 +61,13 @@ import app.paperdiary.ui.theme.PaperColors
 import app.paperdiary.ui.theme.PaperShapes
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun ShelfScreen(onOpen: (DiaryEntity) -> Unit, onSettings: () -> Unit) {
     val g = LocalContext.current.graph
     val diaries by g.binder.diaries().collectAsState(emptyList())
+    var selected by remember { mutableStateOf<DiaryEntity?>(null) }
+    var action by remember { mutableStateOf("") }
     var newOpen by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
@@ -82,9 +85,37 @@ fun ShelfScreen(onOpen: (DiaryEntity) -> Unit, onSettings: () -> Unit) {
             contentPadding = PaddingValues(24.dp),
             horizontalArrangement = Arrangement.spacedBy(20.dp), verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
-            items(diaries, key = { it.id }) { d -> CoverCard(d, Modifier.clickable { onOpen(d) }) }
+            items(diaries, key = { it.id }) { d -> CoverCard(d, Modifier.combinedClickable(onClick = { onOpen(d) }, onLongClick = { selected = d; action = "menu" })) }
             item { NewDiaryCard { newOpen = true } }
         }
+    }
+    selected?.let { d ->
+        var name by remember(d.id) { mutableStateOf(d.name) }
+        var count by remember(d.id) { mutableStateOf<Int?>(null) }
+        androidx.compose.runtime.LaunchedEffect(d.id) { count = g.binder.count(d.id) }
+        AlertDialog({ selected = null }, title = { Text(when (action) {
+            "rename" -> "이름 바꾸기"
+            "delete" -> "다이어리를 지울까요?"
+            else -> d.name
+        }) }, text = {
+            when (action) {
+                "rename" -> OutlinedTextField(name, { name = it }, singleLine = true)
+                "delete" -> Text(d.name + " · 휴지통 포함 속지 " + (count?.toString() ?: "…") + "장과 필기, 위젯을 지워요. 되돌릴 수 없어요. 날짜별 공유 기록은 남아요.")
+                else -> Column {
+                    TextButton({ action = "rename" }) { Text("이름 바꾸기") }
+                    TextButton({ action = "delete" }) { Text("지우기") }
+                }
+            }
+        }, confirmButton = {
+            if (action == "rename") TextButton({
+                selected = null
+                scope.launch { g.binder.nameBook(d.id, name) }
+            }, enabled = name.isNotBlank()) { Text("저장") }
+            if (action == "delete") TextButton({
+                selected = null
+                scope.launch { g.binder.deleteBook(d.id) }
+            }, enabled = count != null) { Text("완전히 지우기") }
+        }, dismissButton = { TextButton({ selected = null }) { Text("취소") } })
     }
     if (newOpen) NewDiaryDialog(
         onDone = { name, cover ->

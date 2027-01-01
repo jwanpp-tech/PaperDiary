@@ -19,6 +19,9 @@ import app.paperdiary.data.db.PageEntity
 import app.paperdiary.data.db.WidgetEntity
 import app.paperdiary.data.db.WidgetType
 import app.paperdiary.data.db.calendarStart
+import app.paperdiary.data.db.MetaEntity
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -65,7 +68,7 @@ class BinderRepo(private val db: AppDatabase, private val weekStart: StateFlow<D
         }
     }
 
-    fun spine(diaryId: String): Flow<Pair<DiaryEntity, List<Leaf>>> = combine(
+    private fun baseSpine(diaryId: String): Flow<Pair<DiaryEntity, List<Leaf>>> = combine(
         dao.diary(diaryId).filterNotNull(), dao.insertedDailies(diaryId), dao.legacyKeys(diaryId), dao.freePages(diaryId), weekStart,
     ) { d, ins, leg, free, ws ->
         d to spineOf(
@@ -78,12 +81,55 @@ class BinderRepo(private val db: AppDatabase, private val weekStart: StateFlow<D
     /** 오늘 탭·처음 열 속지가 쓰는 주 시작 요일 */
     val currentWeekStart: DayOfWeek get() = weekStart.value
 
+    fun spine(id: String) = combine(baseSpine(id), dao.bookPages(id), dao.flags("removed:$id:")) { pair, pages, flags ->
+        val byKey = pages.associateBy { it.key }
+        val removed = flags.map { it.key.removePrefix("removed:$id:") }.toSet()
+        pair.first to pair.second.filter { it.key !in removed && byKey[it.key]?.trashedAt == null }
+            .map { leaf -> byKey[leaf.key]?.title?.let { leaf.copy(label = it) } ?: leaf }
+    }
+
+    fun hidden(id: String) = dao.flags("hidden:$id:").map { rows -> rows.map { it.key.removePrefix("hidden:$id:") }.toSet() }
+    suspend fun hide(id: String, key: String, hide: Boolean) = Locks.edit.withLock {
+        val flag = "hidden:$id:$key"
+        if (hide) dao.putMeta(listOf(MetaEntity(flag, 1L))) else dao.clearFlag(flag)
+    }
+
+    suspend fun count(id: String) = spine(id).first().second.size + dao.bookRows(id).count { it.trashedAt != null }
+    suspend fun nameBook(id: String, name: String) = Locks.edit.withLock { dao.nameBook(id, name.trim()) }
+
+    private suspend fun erase(p: PageEntity) {
+        dao.clearPageExpenses(p.id)
+        dao.deletePageStrokes(p.id)
+        dao.deletePageWidgets(p.id)
+        dao.deletePageItems(p.id)
+        dao.deletePageRow(p.id)
+        dao.clearFlag("hidden:" + p.diaryId + ":" + p.key)
+        if (p.kind != PageKind.FREE) dao.putMeta(listOf(MetaEntity("removed:" + p.diaryId + ":" + p.key, 1L)))
+    }
+
+    suspend fun deleteBook(id: String) = Locks.edit.withLock {
+        db.withTransaction {
+            dao.bookRows(id).forEach { erase(it) }
+            dao.clearFlags("hidden:$id:")
+            dao.clearFlags("removed:$id:")
+            dao.deleteBook(id)
+        }
+    }
+
+    suspend fun erasePages(ids: List<String>, trashOnly: Boolean) = Locks.edit.withLock {
+        db.withTransaction {
+            ids.forEach { id -> dao.page(id)?.takeIf { !trashOnly || it.trashedAt != null }?.let { erase(it) } }
+        }
+    }
+
     fun pageIdOf(d: DiaryEntity, leaf: Leaf) = if (leaf.isLegacy) leaf.key.drop(1) else "${d.id}:${leaf.key}"
 
     /** ④-4 처음 열 때만 속지 행이 생기고 기본 위젯이 깔려요. 한 트랜잭션 */
     suspend fun open(d: DiaryEntity, leaf: Leaf): String = Locks.edit.withLock {
         db.withTransaction {
             val id = pageIdOf(d, leaf)
+            if (dao.diaryNow(d.id) == null || dao.metaValue("removed:" + d.id + ":" + leaf.key) != null ||
+                (leaf.isFree && dao.page(id) == null)) return@withTransaction id
             val date = when (leaf.kind) {
                 PageKind.DAILY, PageKind.WEEKLY -> leaf.dateText.takeIf { !leaf.isLegacy }
                 PageKind.MONTHLY, PageKind.DIVIDER -> leaf.dateText + "-01"
@@ -190,7 +236,7 @@ class BinderRepo(private val db: AppDatabase, private val weekStart: StateFlow<D
     suspend fun purgeTrash() = Locks.edit.withLock {
         db.withTransaction {
             dao.trashExpired(now() - MediaRules.TRASH_DAYS * MediaRules.DAY_MS).forEach { p ->
-                dao.deletePageStrokes(p.id); dao.deletePageWidgets(p.id); dao.deletePageItems(p.id); dao.deletePageRow(p.id)
+                erase(p)
             }
         }
     }

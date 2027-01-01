@@ -41,6 +41,7 @@ class DiaryRepository(private val db: AppDatabase, private val weekly: WeeklyRep
     suspend fun applyEdit(e: Edit, forward: Boolean) {
         if (e.isEmpty) return
         db.withTransaction {
+            if (e.pages.any { dao.page(it) == null }) return@withTransaction
             val (sOut, sIn) = if (forward) e.removed to e.added else e.added to e.removed
             val (wOut, wIn) = if (forward) e.wBefore to e.wAfter else e.wAfter to e.wBefore
             val (fOut, fIn) = if (forward) e.fBefore to e.fAfter else e.fAfter to e.fBefore

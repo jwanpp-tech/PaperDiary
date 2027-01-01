@@ -62,7 +62,8 @@ private fun CalendarPicker() {
         cals == null -> Text("불러오는 중…", style = MaterialTheme.typography.bodySmall)
         cals.isEmpty() -> Text("이 기기에 캘린더가 없어요", style = MaterialTheme.typography.bodySmall)
         else -> cals.groupBy { it.account }.forEach { (account, items) ->
-            if (account.isNotBlank()) Text(account, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.outline)
+            // 계정 이름이 캘린더 이름과 같으면(구글 기본 캘린더) 제목은 한 번만
+            if (account.isNotBlank() && !(items.size == 1 && items[0].name == account)) Text(account, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             items.forEach { c ->
                 val on = c.id !in hidden
                 Row(Modifier.toggleable(on, role = androidx.compose.ui.semantics.Role.Switch) { g.calendar.setShown(c.id, it) },
@@ -151,10 +152,22 @@ fun SettingsScreen(onBack: () -> Unit) {
 
             HorizontalDivider()
             Text("휴지통 (7일 뒤 지워져요)", style = MaterialTheme.typography.titleMedium)
+            var removing by remember { mutableStateOf<List<String>>(emptyList()) }
+            if (trashed.isNotEmpty()) TextButton({ removing = trashed.map { it.id } }) { Text("휴지통 비우기") }
+            if (removing.isNotEmpty()) AlertDialog({ removing = emptyList() },
+                title = { Text("속지 " + removing.size + "장을 완전히 지울까요?") },
+                text = { Text("필기와 위젯도 지워져요. 되돌릴 수 없어요.") },
+                confirmButton = { TextButton({
+                    val ids = removing
+                    removing = emptyList()
+                    scope.launch { g.binder.erasePages(ids, trashOnly = true) }
+                }) { Text("완전히 지우기") } },
+                dismissButton = { TextButton({ removing = emptyList() }) { Text("취소") } })
             if (trashed.isEmpty()) Text("비어 있어요", style = MaterialTheme.typography.bodySmall)
             trashed.forEach { p ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(p.title ?: "속지", Modifier.weight(1f))
+                    TextButton({ removing = listOf(p.id) }) { Text("지금 지우기") }
                     TextButton({ scope.launch { g.binder.untrash(p.id) } }) { Text("되살리기") }
                 }
             }

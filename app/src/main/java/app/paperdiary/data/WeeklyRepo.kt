@@ -205,7 +205,7 @@ class WeeklyRepo(private val db: AppDatabase) {
     }
 
     suspend fun putExpense(date: LocalDate, inkGroupId: String, amount: Long?, state: ExpenseState, memo: String? = null) =
-        write { currentCoroutineContext().ensureActive(); dao.upsertExpense(ExpenseEntity(date.toEpochDay(), inkGroupId, amount, memo, state)) }
+        write { currentCoroutineContext().ensureActive(); if (dao.strokeCountOf(inkGroupId) > 0) dao.upsertExpense(ExpenseEntity(date.toEpochDay(), inkGroupId, amount, memo, state)) }
 
     /** 사용자가 금액을 확인했어요 → CONFIRMED */
     suspend fun confirmExpense(inkGroupId: String, amount: Long) = write {
