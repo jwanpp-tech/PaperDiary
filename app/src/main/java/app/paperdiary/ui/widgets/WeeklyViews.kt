@@ -92,7 +92,10 @@ private fun DrawScope.textRight(s: String, xMm: Float, yMm: Float, ppm: Float, s
 private fun DrawScope.weekRows(w: WidgetEntity, bw: Float, bh: Float, ppm: Float, start: LocalDate?, data: WeekData?) {
     val head = WeeklyGeom.HEAD_MM
     val x = WeeklyLayout.edges(bw)
-    WeeklyLayout.LABELS.forEachIndexed { i, label -> text(label, x[i] + 1f, head - 1.4f, ppm, 2.4f, SOFT, maxWidthMm = x[i + 1] - x[i] - 1.5f) }
+    WeeklyLayout.LABELS.forEachIndexed { i, label ->
+        val lx = if (i == 0) PAD_MM else x[i] + 1.2f
+        text(label, lx, head - 1.1f, ppm, 2.2f, SOFT, maxWidthMm = x[i + 1] - lx - (if (i == WeeklyLayout.LABELS.lastIndex) PAD_MM else 1.2f))
+    }
     hLine(head, 0f, bw, ppm, 0.3f)
     for (i in 1 until x.lastIndex) vLine(x[i], 0f, bh, ppm)
     val days = WeeklyGeom.days(w.type)
@@ -102,8 +105,8 @@ private fun DrawScope.weekRows(w: WidgetEntity, bw: Float, bh: Float, ppm: Float
         if (r > 0) hLine(top, 0f, bw, ppm)
         val d = start?.plusDays(k.toLong()) ?: return@forEachIndexed
         val red = d.dayOfWeek == DayOfWeek.SUNDAY
-        text("${d.dayOfMonth}", x[0] + 1f, top + 5f, ppm, 3.6f, if (red) PaperColors.Sunday else PaperColors.Ink, bold = true)
-        text(dow(d), x[0] + 1f, top + 9f, ppm, 2.6f, if (red) PaperColors.Sunday else SOFT)
+        text("${d.dayOfMonth}", PAD_MM, top + 5.2f, ppm, 3.6f, if (red) PaperColors.Sunday else PaperColors.Ink, bold = true)
+        text(dow(d), PAD_MM, top + 9.2f, ppm, 2.6f, if (red) PaperColors.Sunday else SOFT)
         var guide = WeeklyGeom.ROW_MM
         while (guide + 4f < rowH) {
             hLine(top + guide, x[WeeklyLayout.SPEND], bw, ppm)
@@ -125,17 +128,17 @@ private fun DrawScope.spendCell(data: WeekData, d: LocalDate, x0: Float, x1: Flo
         val y = top + line * WeeklyGeom.ROW_MM
         if (row.state == ExpenseState.NEEDS_CHECK) {
             val label = if (row.memo == null) "인식 준비 중" else "확인 필요"
-            textRight(label, x1 - 1f, y + 3f, ppm, 2.2f, PaperColors.Sunday)
+            textRight(label, x1 - PAD_MM, y + 2.5f, ppm, 1.9f, PaperColors.Sunday)
         } else {
-            textRight(won(row.amount ?: 0L), x1 - 1f, y + 3f, ppm, 2.4f, SOFT)
-            if (row.state == ExpenseState.RECOGNIZED) drawCircle(PaperColors.Pending, 0.6f * ppm, Offset((x0 + 1.4f) * ppm, (y + 2.2f) * ppm))
+            textRight(won(row.amount ?: 0L), x1 - PAD_MM, y + 2.5f, ppm, 2.0f, SOFT)
+            if (row.state == ExpenseState.RECOGNIZED) drawCircle(PaperColors.Pending, 0.6f * ppm, Offset((x0 + 1.2f) * ppm, (y + 1.9f) * ppm))
         }
     }
 }
 
 private fun DrawScope.blockTitle(title: String, ppm: Float, bw: Float, note: String? = null) {
-    text(title, 1.5f, WeeklyGeom.HEAD_MM - 1.2f, ppm, 2.8f, PaperColors.Ink, bold = true)
-    note?.let { textRight(it, bw - 1.5f, WeeklyGeom.HEAD_MM - 1.2f, ppm, 2.2f, SOFT) }
+    text(title, PAD_MM, WeeklyGeom.HEAD_MM - 1.0f, ppm, 2.6f, PaperColors.Ink, bold = true)
+    note?.let { textRight(it, bw - PAD_MM, WeeklyGeom.HEAD_MM - 1.0f, ppm, 2.0f, SOFT) }
     hLine(WeeklyGeom.HEAD_MM, 0f, bw, ppm, 0.3f)
 }
 
@@ -145,8 +148,8 @@ private fun DrawScope.checklist(w: WidgetEntity, bw: Float, ppm: Float, data: We
     val done = data?.checklist?.filter { it.done }?.mapTo(HashSet()) { it.sort }.orEmpty()
     repeat(WeeklyGeom.listRows(w)) { r ->
         val y = WeeklyGeom.HEAD_MM + r * WeeklyGeom.ROW_MM
-        drawRect(SOFT, Offset(2f * ppm, (y + 2f) * ppm), androidx.compose.ui.geometry.Size(4f * ppm, 4f * ppm), style = Stroke(0.3f * ppm))
-        if (r in done) drawLine(PaperColors.Accent, Offset(2.5f * ppm, (y + 4f) * ppm), Offset(5.5f * ppm, (y + 2.3f) * ppm), 0.6f * ppm)
+        drawRect(SOFT, Offset(PAD_MM * ppm, (y + 2.2f) * ppm), androidx.compose.ui.geometry.Size(3.6f * ppm, 3.6f * ppm), style = Stroke(0.3f * ppm))
+        if (r in done) drawLine(PaperColors.Accent, Offset((PAD_MM + 0.5f) * ppm, (y + 4f) * ppm), Offset((PAD_MM + 3.1f) * ppm, (y + 2.5f) * ppm), 0.6f * ppm)
         hLine(y + WeeklyGeom.ROW_MM, WeeklyGeom.MARK_MM, bw - 1f, ppm)
     }
 }
@@ -158,8 +161,8 @@ private fun DrawScope.wishlist(w: WidgetEntity, bw: Float, ppm: Float, data: Wee
     repeat(WeeklyGeom.listRows(w)) { r ->
         val y = WeeklyGeom.HEAD_MM + r * WeeklyGeom.ROW_MM
         val mark = when (byRow[r]?.state) { WishState.BOUGHT -> "○"; WishState.SKIPPED -> "✕"; WishState.THINKING -> "△"; null -> null }
-        if (mark != null) text(mark, 2f, y + 5.6f, ppm, 3.4f, PaperColors.Accent, bold = true)
-        else drawCircle(LINE, 0.5f * ppm, Offset(4f * ppm, (y + 4f) * ppm))
+        if (mark != null) text(mark, PAD_MM, y + 5.6f, ppm, 3.4f, PaperColors.Accent, bold = true)
+        else drawCircle(LINE, 0.5f * ppm, Offset((PAD_MM + 1.6f) * ppm, (y + 4f) * ppm))
         hLine(y + WeeklyGeom.ROW_MM, WeeklyGeom.MARK_MM, bw - 1f, ppm)
     }
 }
@@ -167,10 +170,10 @@ private fun DrawScope.wishlist(w: WidgetEntity, bw: Float, ppm: Float, data: Wee
 /** §6-2 해빗 (M, 최대 5줄). 머리줄 요일은 주 시작 요일부터. 이름 칸 톡 = 해빗 고치기 */
 private fun DrawScope.habits(w: WidgetEntity, bw: Float, ppm: Float, start: LocalDate?, data: WeekData?) {
     val g = WeeklyGeom.habitGrid(w)
-    text("해빗", 1.5f, WeeklyGeom.HEAD_MM - 1.2f, ppm, 2.8f, PaperColors.Ink, bold = true)
+    text("해빗", PAD_MM, WeeklyGeom.HEAD_MM - 1.0f, ppm, 2.6f, PaperColors.Ink, bold = true)
     if (start != null) repeat(7) { c ->
         val d = start.plusDays(c.toLong())
-        text(dow(d), g.nameW + g.cell * c + g.cell * 0.3f, WeeklyGeom.HEAD_MM - 1.2f, ppm, 2.4f, if (d.dayOfWeek == DayOfWeek.SUNDAY) PaperColors.Sunday else SOFT)
+        text(dow(d), g.nameW + g.cell * c + g.cell * 0.3f, WeeklyGeom.HEAD_MM - 1.0f, ppm, 2.2f, if (d.dayOfWeek == DayOfWeek.SUNDAY) PaperColors.Sunday else SOFT)
     }
     hLine(WeeklyGeom.HEAD_MM, 0f, bw, ppm, 0.3f)
     val habits = data?.habits.orEmpty()
@@ -179,10 +182,10 @@ private fun DrawScope.habits(w: WidgetEntity, bw: Float, ppm: Float, start: Loca
         if (r > 0) hLine(y, 1f, bw - 1f, ppm)
         val h = habits.getOrNull(r)
         if (h == null) {
-            if (r == habits.size) text("＋ 해빗", 1.5f, y + g.rowH * 0.72f, ppm, 2.4f, SOFT)
+            if (r == habits.size) text("＋ 해빗", PAD_MM, y + g.rowH * 0.72f, ppm, 2.4f, SOFT)
             return@repeat
         }
-        text(h.name, 1.5f, y + g.rowH * 0.72f, ppm, 2.5f, PaperColors.Body, maxWidthMm = g.nameW - 2f)
+        text(h.name, PAD_MM, y + g.rowH * 0.72f, ppm, 2.4f, PaperColors.Body, maxWidthMm = g.nameW - PAD_MM - 0.8f)
         repeat(7) { c ->
             val on = start != null && (start.plusDays(c.toLong()).toEpochDay() to h.id) in data!!.done
             val cx = g.nameW + g.cell * (c + 0.5f); val cy = y + g.rowH / 2
@@ -223,13 +226,13 @@ private fun DrawScope.retro(bw: Float, bh: Float, ppm: Float, style: RetroStyle,
         RetroStyle.KPT_ROWS.forEachIndexed { i, (k, _) ->
             val y = top + i * h
             if (i > 0) hLine(y, 1f, bw - 1f, ppm)
-            text(k, 1.5f, y + 3.4f, ppm, 2.8f, SOFT, bold = true)
+            text(k, PAD_MM, y + 3.6f, ppm, 2.8f, SOFT, bold = true)
         }
     }
     hLine(bottom, 0f, bw, ppm, 0.3f)
     val s = data?.summary ?: return
-    text(if (s.isEstimate) "예상 주간 합계 ${won(s.total)}원" else "주간 합계 ${won(s.total)}원", 1.5f, bottom + 3.8f, ppm, 2.6f, PaperColors.Ink, bold = true)
-    var x = 1.5f
+    text(if (s.isEstimate) "예상 주간 합계 ${won(s.total)}원" else "주간 합계 ${won(s.total)}원", PAD_MM, bottom + 3.8f, ppm, 2.6f, PaperColors.Ink, bold = true)
+    var x = PAD_MM
     if (s.unconfirmed > 0) {
         drawCircle(PaperColors.Pending, 0.6f * ppm, Offset((x + 0.6f) * ppm, (bottom + 6.9f) * ppm))
         val t = "미확정 ${s.unconfirmed}건 포함" + if (s.needsCheck > 0) " ·" else ""
