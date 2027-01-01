@@ -76,7 +76,7 @@ class InkLayerView(ctx: Context, var cb: Callbacks) : FrameLayout(ctx) {
         InkCompat.onFinished(strokes) { done ->
             done.forEach { (id, stroke) ->
                 val (k, c, s) = meta.remove(id) ?: return@forEach
-                cb.onInkFinished(stroke, k, c, s, started.remove(id) ?: System.currentTimeMillis()) { post { InkCompat.remove(strokes, setOf(id)) } }
+                cb.onInkFinished(stroke, k, c, s, started.remove(id) ?: System.currentTimeMillis()) { postOnAnimation { InkCompat.remove(strokes, setOf(id)); traces.remove(id); invalidate() } }
             }
         }
     }
@@ -85,8 +85,13 @@ class InkLayerView(ctx: Context, var cb: Callbacks) : FrameLayout(ctx) {
         override fun onScale(d: ScaleGestureDetector): Boolean { cb.zoom(d.scaleFactor, d.focusX, d.focusY); return true }
     })
 
+    // The page origin moves during a drag. Measure motion in display pixels.
+    private var lastX = 0f
+    private var lastY = 0f
+    private var multiTouch = false
     private val gestures = GestureDetector(ctx, object : GestureDetector.SimpleOnGestureListener() {
         override fun onDown(e: MotionEvent): Boolean {
+            lastX = e.rawX; lastY = e.rawY; multiTouch = false
             selDelta = Pt(0f, 0f)
             selDragging = cb.selectDragStart(cb.screenToMm(e.x, e.y))
             return true
@@ -97,7 +102,14 @@ class InkLayerView(ctx: Context, var cb: Callbacks) : FrameLayout(ctx) {
             if (scale.isInProgress) return true
             if (selDragging) {
                 val k = cb.mmPerPx(); selDelta = Pt(selDelta.x - dx * k, selDelta.y - dy * k); cb.selectDrag(selDelta)
-            } else cb.pan(-dx, -dy)
+            } else if (!multiTouch) {
+                val x = e2.rawX
+                val y = e2.rawY
+                if (kotlin.math.hypot(x - lastX, y - lastY) >= 1.5f) {
+                    cb.pan(x - lastX, y - lastY)
+                    lastX = x; lastY = y
+                }
+            }
             return true
         }
     })
@@ -133,6 +145,7 @@ class InkLayerView(ctx: Context, var cb: Callbacks) : FrameLayout(ctx) {
     }
 
     private fun finger(e: MotionEvent): Boolean {
+        if (e.pointerCount > 1) multiTouch = true
         scale.onTouchEvent(e); gestures.onTouchEvent(e)
         if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) {
             if (selDragging) cb.selectDragEnd(if (e.actionMasked == MotionEvent.ACTION_CANCEL) Pt(0f, 0f) else selDelta)
@@ -142,15 +155,46 @@ class InkLayerView(ctx: Context, var cb: Callbacks) : FrameLayout(ctx) {
         return true
     }
 
+    // Keep a page-space trace through surface resizes and the asynchronous DB handoff.
+    private class Trace(val path: android.graphics.Path, val color: Int, val mm: Float)
+    private val traces = linkedMapOf<InProgressStrokeId, Trace>()
+
+    override fun dispatchDraw(canvas: android.graphics.Canvas) {
+        super.dispatchDraw(canvas)
+        if (traces.isEmpty()) return
+        val worldToView = Matrix()
+        if (!cb.screenToWorld().invert(worldToView)) return
+        val save = canvas.save()
+        canvas.concat(worldToView)
+        for (trace in traces.values) canvas.drawPath(trace.path, android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = trace.color
+            strokeWidth = trace.mm
+            style = android.graphics.Paint.Style.STROKE
+            strokeJoin = android.graphics.Paint.Join.ROUND
+            strokeCap = android.graphics.Paint.Cap.ROUND
+        })
+        canvas.restoreToCount(save)
+    }
+
     private fun draw(e: MotionEvent): Boolean {
         val i = e.findPointerIndex(pointerId)
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 val (k, c, s) = Triple(cb.penKind, cb.penColor, cb.penSizeMm)
                 strokeId = InkCompat.start(strokes, e, pointerId, InkCompat.brush(k, c, s), cb.screenToWorld()).also { meta[it] = Triple(k, c, s); started[it] = System.currentTimeMillis() - (android.os.SystemClock.uptimeMillis() - e.eventTime) }
+                val p = cb.screenToMm(e.x, e.y)
+                traces[requireNotNull(strokeId)] = Trace(android.graphics.Path().apply {
+                    moveTo(p.x, p.y); lineTo(p.x + .001f, p.y)
+                }, c, s)
+                invalidate()
                 requestUnbufferedDispatch(e)
             }
-            MotionEvent.ACTION_MOVE -> strokeId?.let { if (i >= 0) InkCompat.add(strokes, e, pointerId, it) }
+            MotionEvent.ACTION_MOVE -> strokeId?.let { if (i >= 0) {
+                InkCompat.add(strokes, e, pointerId, it)
+                val p = cb.screenToMm(e.getX(i), e.getY(i))
+                traces[it]?.path?.lineTo(p.x, p.y)
+                invalidate()
+            } }
             MotionEvent.ACTION_POINTER_DOWN -> cancelStroke(e)              // 두 번째 손가락 = 쓰기 취소 (손바닥·확대)
             MotionEvent.ACTION_UP -> { strokeId?.let { InkCompat.finish(strokes, e, pointerId, it) }; strokeId = null; mode = Mode.NONE }
             MotionEvent.ACTION_CANCEL -> cancelStroke(e)
@@ -159,7 +203,7 @@ class InkLayerView(ctx: Context, var cb: Callbacks) : FrameLayout(ctx) {
     }
 
     private fun cancelStroke(e: MotionEvent) {
-        strokeId?.let { InkCompat.cancel(strokes, it, e); meta.remove(it); started.remove(it) }
+        strokeId?.let { InkCompat.cancel(strokes, it, e); meta.remove(it); started.remove(it); traces.remove(it); invalidate() }
         strokeId = null; mode = Mode.NONE
     }
 

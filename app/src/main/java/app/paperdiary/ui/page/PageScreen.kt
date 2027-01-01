@@ -114,6 +114,25 @@ fun PageScreen(pageId: String, leaf: Leaf, active: Boolean, panSpread: (Float, F
     val clip by StrokeClipboard.clip.collectAsState()
 
     var loop by remember { mutableStateOf<List<Pt>>(emptyList()) }
+    var resizing by remember(vm) { mutableStateOf<String?>(null) }
+    widgets.firstOrNull { it.id == resizing }?.let { w ->
+        AlertDialog(onDismissRequest = { resizing = null },
+            title = { Text("위젯 크기 · 가로 × 세로") },
+            text = {
+                androidx.compose.foundation.layout.Column {
+                    w.type.sizes.forEach { (cols, rows) ->
+                        val current = cols == w.spanW && rows == w.spanH
+                        val fits = vm.fits(w, cols, rows, widgets)
+                        val hint = if (current) " · 현재" else if (!fits) " · 공간 부족" else ""
+                        TextButton(onClick = {
+                            resizing = null
+                            vm.resize(w.id, cols, rows)
+                        }, enabled = fits && !current) { Text("$cols × $rows 칸$hint") }
+                    }
+                }
+            },
+            confirmButton = { TextButton({ resizing = null }) { Text("닫기") } })
+    }
     var menu by remember { mutableStateOf<Pair<Target, Offset>?>(null) }
     var drawerOpen by remember { mutableStateOf(false) }
     var cropOf by remember { mutableStateOf<String?>(null) }
@@ -316,7 +335,7 @@ fun PageScreen(pageId: String, leaf: Leaf, active: Boolean, panSpread: (Float, F
         menu?.let { (target, at) ->
             Box(Modifier.offset { IntOffset(at.x.toInt(), at.y.toInt()) }) {
                 DropdownMenu(true, { menu = null }) {
-                    TargetMenu(target, vm, clip != null, close = { menu = null }, onCrop = { cropOf = it }, onPhoto = ::launchPhoto, onText = { textAt = it })
+                    TargetMenu(target, vm, clip != null, onResize = { resizing = it }, close = { menu = null }, onCrop = { cropOf = it }, onPhoto = ::launchPhoto, onText = { textAt = it })
                 }
             }
         }
@@ -419,7 +438,7 @@ private fun LassoBar(modifier: Modifier, vm: PageViewModel) {
 
 @Composable
 private fun TargetMenu(
-    t: Target, vm: PageViewModel, canPaste: Boolean, close: () -> Unit,
+    t: Target, vm: PageViewModel, canPaste: Boolean, onResize: (String) -> Unit, close: () -> Unit,
     onCrop: (String) -> Unit, onPhoto: (String) -> Unit, onText: (Pt) -> Unit,
 ) {
     when (t) {
@@ -435,7 +454,7 @@ private fun TargetMenu(
                 vm.tool.value = Tool.SELECT
                 vm.selection.value = Sel.Widget(w.id)
             }
-            if (w.type.sizes.size > 1) MenuItem("크기 바꾸기", close) { vm.cycleSize(w.id) }
+            if (w.type.sizes.size > 1) MenuItem("크기 바꾸기", close) { onResize(w.id) }
             if (w.type == app.paperdiary.data.db.WidgetType.RETRO) {          // §6-2 회고 모양 (모든 회고 칸에 같이 적용)
                 MenuItem("KPT 짧게 · 설명 보기", close) { vm.showRetroHelp() }
                 app.paperdiary.core.weekly.RetroStyle.entries.forEach { s ->

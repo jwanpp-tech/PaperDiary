@@ -43,6 +43,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -280,6 +281,7 @@ class PageViewModel(private val g: AppGraph, val pageId: String) : ViewModel() {
             val group = hitWidget(c)?.let { expenseGroup(it, it.frame().pageToLocal(c)) }
             val row = repo.newStroke(pageId, owner, inputs, kind, color, sizeMm).copy(inkGroupId = group, createdAt = startedAt)
             repo.locked { commitLocked(Edit(added = listOf(row))) }
+            kotlinx.coroutines.withTimeoutOrNull(1500L) { ink.first { items -> items.any { it.row.id == row.id } } }
         } finally { done() }
     }
 
@@ -469,11 +471,19 @@ class PageViewModel(private val g: AppGraph, val pageId: String) : ViewModel() {
         }
     }
 
-    fun cycleSize(id: String) = updateWidget(id) { w ->
-        val s = w.type.sizes; val i = (s.indexOf(w.spanW to w.spanH) + 1) % s.size
-        val (sw, sh) = s[i]
-        w.copy(spanW = sw, spanH = sh, col = w.col.coerceAtMost(Grid.COLS - sw), row = w.row.coerceAtMost(Grid.ROWS - sh))
+    private fun WidgetEntity.resized(sw: Int, sh: Int) = copy(
+        spanW = sw, spanH = sh, col = col.coerceAtMost(Grid.COLS - sw), row = row.coerceAtMost(Grid.ROWS - sh)
+    )
+
+    fun fits(w: WidgetEntity, sw: Int, sh: Int, all: List<WidgetEntity>): Boolean {
+        val target = w.resized(sw, sh).cells()
+        return all.none { it.id != w.id && target.intersects(it.cells()) }
     }
+
+    fun resize(id: String, sw: Int, sh: Int) = updateWidget(id) { w ->
+        if ((sw to sh) in w.type.sizes) w.resized(sw, sh) else w
+    }
+
     fun tilt(id: String, delta: Float) = updateWidget(id) { it.copy(angle = (it.angle + delta).coerceIn(-15f, 15f)) }   // clampPolaroid ±15°
     fun toFront(id: String) = viewModelScope.launch { val z = repo.nextZ(pageId); updateWidget(id) { it.copy(z = z) } }
     fun toBack(id: String) = updateWidget(id) { w -> w.copy(z = (widgets.value.minOfOrNull { it.z } ?: 0) - 1) }
