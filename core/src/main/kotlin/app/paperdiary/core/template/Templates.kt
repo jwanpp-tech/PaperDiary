@@ -53,6 +53,8 @@ object WeeklyAllInOne {
 /** ⑭-1 기본 템플릿 8종. 이름은 지우지 않고 더하기만 해요 (이미 넣은 속지가 이 이름을 가리켜요). */
 object BuiltinTemplates {
     val all: List<BuiltinTemplate> = listOf(
+        BuiltinTemplate("day-blocks", "데일리 타임블록", "일정", PaperBg.PLAIN, null,
+            Layout(widgets = listOf(WidgetSlot("DAY_TIMELINE", 0, 0, 4, 6)))),
         BuiltinTemplate("monthly", "먼슬리", "일정", PaperBg.PLAIN, null,
             Layout(widgets = listOf(WidgetSlot("MONTH_CAL", 0, 0, 4, 6)))),
         BuiltinTemplate("reading", "독서 기록", "기록", PaperBg.LINED, "b:reading", Layout()),

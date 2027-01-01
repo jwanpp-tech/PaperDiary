@@ -72,7 +72,7 @@ import app.paperdiary.ui.drawer.StickerDrawer
 import app.paperdiary.ui.theme.PaperColors
 import app.paperdiary.ui.widgets.PhotoCropDialog
 import app.paperdiary.ui.widgets.WidgetLook
-import app.paperdiary.ui.widgets.drawWidget
+import app.paperdiary.ui.widgets.drawPageWidget as drawWidget
 import kotlinx.coroutines.delay
 import java.time.LocalDate
 
@@ -121,6 +121,13 @@ fun PageScreen(pageId: String, leaf: Leaf, active: Boolean, panSpread: (Float, F
     var photoTarget by remember { mutableStateOf<String?>(null) }
     var calendarAllowed by remember { mutableStateOf(g.calendar.hasPermission()) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val hasBlocks = active && widgets.any { it.type == app.paperdiary.data.db.WidgetType.DAY_TIMELINE && it.spanW == 4 }
+    LaunchedEffect(hasBlocks) {
+        while (hasBlocks) {
+            now = System.currentTimeMillis()
+            delay(60000L - now % 60000L)
+        }
+    }
     LaunchedEffect(pomodoro.isNotEmpty()) { while (pomodoro.isNotEmpty()) { now = System.currentTimeMillis(); delay(1000) } }
     LaunchedEffect(Unit) { vm.toast.collect { android.widget.Toast.makeText(ctx, it, android.widget.Toast.LENGTH_SHORT).show() } }
 

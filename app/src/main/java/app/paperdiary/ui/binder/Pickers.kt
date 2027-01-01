@@ -56,7 +56,7 @@ import app.paperdiary.data.TemplateChoice
 import app.paperdiary.graph
 import app.paperdiary.ui.page.drawPaper
 import app.paperdiary.ui.page.rememberMedia
-import app.paperdiary.ui.widgets.drawWidget
+import app.paperdiary.ui.widgets.drawPageWidget as drawWidget
 import app.paperdiary.ui.widgets.WidgetLook
 import app.paperdiary.data.db.WidgetEntity
 import app.paperdiary.data.db.WidgetType
@@ -107,7 +107,7 @@ fun TemplatePicker(onPick: (TemplateChoice) -> Unit, onDismiss: () -> Unit) {
         }
         val list = when (tab) {
             0 -> mine.take(6)          // 최근 쓴 내 템플릿 (기본 템플릿은 늘 '기본' 탭에)
-            1 -> g.templates.builtins.sortedBy { if (it.name in setOf("먼슬리", "체크리스트", "위클리 올인원")) 0 else 1 }
+            1 -> g.templates.builtins.sortedBy { if (it.name in setOf("데일리 타임블록", "먼슬리", "체크리스트", "위클리 올인원")) 0 else 1 }
             else -> mine
         }
         if (tab == 2) Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
