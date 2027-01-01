@@ -254,11 +254,17 @@ fun BinderScreen(diaryId: String, onClose: () -> Unit, openToday: Boolean = fals
                                 DropdownMenuItem({ Text("복제") }, { menu = false; vm.duplicate(diary, current, spine) })
                                 DropdownMenuItem({ Text("휴지통으로") }, { menu = false; vm.trash(diary, current) })
                             }
+                            shown.forEachIndexed { side, index ->
+                                val leaf = spine[index]
+                                if (leaf.key in hidden) {
+                                    val suffix = if (!two) "" else if (side == 0) " · 왼쪽" else " · 오른쪽"
+                                    DropdownMenuItem({ Text("인덱스에 다시 표시" + suffix) }, {
+                                        menu = false
+                                        scope.launch { g.binder.hide(diaryId, leaf.key, false) }
+                                    })
+                                }
+                            }
                             if (current != null) {
-                                if (current.key in hidden) DropdownMenuItem({ Text("인덱스에 다시 표시") }, {
-                                    menu = false
-                                    scope.launch { g.binder.hide(diaryId, current.key, false) }
-                                })
                                 DropdownMenuItem({ Text("완전히 지우기") }, { menu = false; eraseOf = current })
                             }
                             if (current != null) DropdownMenuItem({ Text("이 속지를 템플릿으로") }, {
