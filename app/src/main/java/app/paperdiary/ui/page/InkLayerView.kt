@@ -134,7 +134,7 @@ class InkLayerView(ctx: Context, var cb: Callbacks) : FrameLayout(ctx) {
     private fun finger(e: MotionEvent): Boolean {
         scale.onTouchEvent(e); gestures.onTouchEvent(e)
         if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) {
-            if (selDragging) cb.selectDragEnd(selDelta)
+            if (selDragging) cb.selectDragEnd(if (e.actionMasked == MotionEvent.ACTION_CANCEL) Pt(0f, 0f) else selDelta)
             selDragging = false
             cb.gestureEnd(); mode = Mode.NONE
         }

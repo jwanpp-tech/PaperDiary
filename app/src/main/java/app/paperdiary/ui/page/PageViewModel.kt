@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import app.paperdiary.AppGraph
 import app.paperdiary.core.binder.PageKind
 import app.paperdiary.core.geom.Box
+import app.paperdiary.core.geom.Cells
 import app.paperdiary.core.geom.Grid
 import app.paperdiary.core.geom.Pt
 import app.paperdiary.core.geom.lassoPick
@@ -371,14 +372,16 @@ class PageViewModel(private val g: AppGraph, val pageId: String) : ViewModel() {
         repo.locked {
             val dateless = page.value?.date == null
             val today = LocalDate.now()
-            val taken = widgets.value.map { it.box() }.toMutableList()
+            val taken = repo.widgetsOf(pageId).map { it.cells() }.toMutableList()
             var z = repo.nextZ(pageId)
             val added = types.map { type ->
                 val (sw, sh) = type.sizes.first()
-                val spot = (0..Grid.ROWS - sh).flatMap { r -> (0..Grid.COLS - sw).map { c -> c to r } }
-                    .firstOrNull { (c, r) -> taken.none { b -> overlaps(b, Grid.box(c, r, sw, sh)) } } ?: (0 to 0)
-                taken += Grid.box(spot.first, spot.second, sw, sh)
-                WidgetEntity(uuid(), pageId, type, spot.first, spot.second, sw, sh, z = z++,
+                val spot = Cells(0, 0, sw, sh).vacant(taken) ?: run {
+                    toast.tryEmit("빈칸이 부족해요. 위젯 크기를 줄이거나 다른 속지를 선택해 주세요.")
+                    return@locked
+                }
+                taken += spot
+                WidgetEntity(uuid(), pageId, type, spot.col, spot.row, sw, sh, z = z++,
                     angle = if (type == WidgetType.POLAROID) -4f else 0f,
                     payload = if (type.needsAnchor && dateless) type.calendarStart(today, weekStart.value).toString() else "")
             }
@@ -406,19 +409,57 @@ class PageViewModel(private val g: AppGraph, val pageId: String) : ViewModel() {
         }
     }
 
-    private fun overlaps(a: Box, b: Box) = a.left < b.right - 0.1f && b.left < a.right - 0.1f && a.top < b.bottom - 0.1f && b.top < a.bottom - 0.1f
+    private fun WidgetEntity.cells() = Cells(col, row, spanW, spanH)
 
     private fun updateWidget(id: String, f: (WidgetEntity) -> WidgetEntity) = viewModelScope.launch {
         repo.locked {
-            val w = widgets.value.firstOrNull { it.id == id } ?: return@locked
-            val after = f(w); if (after != w) commitLocked(Edit(wBefore = listOf(w), wAfter = listOf(after)))
+            val all = repo.widgetsOf(pageId)
+            val w = all.find { it.id == id } ?: return@locked
+            val after = f(w)
+            if (after == w) return@locked
+            val others = all.filter { it.id != id }
+            if (after.cells() != w.cells() && others.any { it.cells().intersects(after.cells()) }) {
+                toast.tryEmit("다른 위젯과 겹쳐요. 빈칸으로 옮겨 주세요.")
+                return@locked
+            }
+            commitLocked(Edit(wBefore = listOf(w), wAfter = listOf(after)))
         }
     }
 
     /** 끌어 놓으면 가장 가까운 칸으로. 위젯 글씨는 로컬 좌표라 저절로 따라와요 */
-    fun moveWidgetBy(id: String, d: Pt) = updateWidget(id) { w ->
-        val b = w.box(); val (c, r) = Grid.snap(Pt(b.left + d.x, b.top + d.y), w.spanW, w.spanH); w.copy(col = c, row = r)
-    }.also { itemPreview.value = null }
+    fun moveWidgetBy(id: String, d: Pt) = viewModelScope.launch {
+        itemPreview.value = null
+        if (d.x == 0f && d.y == 0f) return@launch
+        repo.locked {
+            val all = repo.widgetsOf(pageId)
+            val w = all.find { it.id == id && !it.locked } ?: return@locked
+            val b = w.box()
+            val (c, r) = Grid.snap(Pt(b.left + d.x, b.top + d.y), w.spanW, w.spanH)
+            if (c == w.col && r == w.row) {
+                toast.tryEmit("한 칸 이상 옮겨 주세요. 자리가 좁으면 크기를 줄여 주세요.")
+                return@locked
+            }
+            val moved = w.copy(col = c, row = r)
+            val others = all.filter { it.id != id }
+            val (blocked, fixed) = others.partition { it.cells().intersects(moved.cells()) }
+            val occupied = fixed.map { it.cells() }.toMutableList()
+            occupied += moved.cells()
+            val before = mutableListOf(w)
+            val after = mutableListOf(moved)
+            // A full-width block can trade places with the smaller blocks it displaces.
+            for (other in blocked.sortedByDescending { it.spanW * it.spanH }) {
+                val free = other.cells().vacant(occupied)
+                if (other.locked || free == null || other.spanW * other.spanH > w.spanW * w.spanH) {
+                    toast.tryEmit("겹치지 않게 옮길 공간이 없거나 위젯이 잠겨 있어요.")
+                    return@locked
+                }
+                occupied += free
+                before += other
+                after += other.copy(col = free.col, row = free.row)
+            }
+            commitLocked(Edit(wBefore = before, wAfter = after))
+        }
+    }
 
     fun cycleSize(id: String) = updateWidget(id) { w ->
         val s = w.type.sizes; val i = (s.indexOf(w.spanW to w.spanH) + 1) % s.size

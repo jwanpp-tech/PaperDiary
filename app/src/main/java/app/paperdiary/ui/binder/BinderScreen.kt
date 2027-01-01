@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -121,9 +122,11 @@ fun BinderScreen(diaryId: String, onClose: () -> Unit, openToday: Boolean = fals
 
     // 두 면 보기: 펼침 k = 속지 (2k, 2k+1). 한 면 보기: 펼침 = 속지
     val per = if (two) 2 else 1
-    fun spreadOf(leafIdx: Int) = leafIdx / per
-    fun leavesOf(spread: Int) = (spread * per until minOf(spread * per + per, spine.size)).toList()
-    val spreads = (spine.size + per - 1) / per
+    val groups = remember(spine, two) { app.paperdiary.core.binder.spreadsOf(spine, two) }
+    fun spreadOf(leafIdx: Int) = groups.indexOfFirst { leafIdx in it }.coerceAtLeast(0)
+    fun leavesOf(spread: Int) = groups.getOrNull(spread).orEmpty()
+    fun sideOf(i: Int) = leavesOf(spreadOf(i)).indexOf(i).coerceAtLeast(0)
+    val spreads = groups.size
 
     val startLeaf = remember(diaryId) { vm.startIndex(diary, spine, openToday).coerceIn(0, (spine.size - 1).coerceAtLeast(0)) }
     val pager = rememberPagerState(initialPage = spreadOf(startLeaf)) { spreads }
@@ -134,13 +137,14 @@ fun BinderScreen(diaryId: String, onClose: () -> Unit, openToday: Boolean = fals
     val active by ActivePage.current.collectAsState()
 
     var menu by remember { mutableStateOf(false) }
+    var showWidgets by remember { mutableStateOf(false) }
     var pickTemplate by remember { mutableStateOf(false) }
     var chosen by remember { mutableStateOf<TemplateChoice?>(null) }          // 템플릿 고른 뒤 → 자리 고르기
     var tocFor by remember { mutableStateOf<TocRequest?>(null) }              // 목차 화면이 열려 있으면 결과 받을 곳
     var renameOf by remember { mutableStateOf<Leaf?>(null) }
     var dailyPick by remember { mutableStateOf(false) }
     var dockChooser by remember { mutableStateOf(false) }
-    var focusSide by remember { mutableIntStateOf(startLeaf % per) }                         // 펼침에서 펜이 다루는 쪽 (0 왼쪽 · 1 오른쪽)
+    var focusSide by remember { mutableIntStateOf(sideOf(startLeaf)) }                         // 펼침에서 펜이 다루는 쪽 (0 왼쪽 · 1 오른쪽)
 
     val shown = leavesOf(pager.currentPage)
     val curIdx = shown.getOrElse(focusSide.coerceAtMost(shown.size - 1).coerceAtLeast(0)) { -1 }
@@ -150,8 +154,14 @@ fun BinderScreen(diaryId: String, onClose: () -> Unit, openToday: Boolean = fals
 
     // 넘김이 멈추면 펼친 속지들을 연다 (처음이면 행·기본 위젯 생성). 펜이 다루는 쪽을 마지막에
     LaunchedEffect(pager, spine, two) {
+        val target = spine.indexOfFirst { it.key == vm.currentKey.value }
+        if (target >= 0) {
+            focusSide = sideOf(target)
+            if (spreadOf(target) != pager.currentPage) pager.scrollToPage(spreadOf(target))
+        }
         snapshotFlow { pager.settledPage }.distinctUntilChanged().collect { s ->
             val ls = leavesOf(s)
+            if (focusSide !in ls.indices) focusSide = 0
             val f = ls.getOrNull(focusSide) ?: ls.firstOrNull()
             ls.filter { it != f }.forEach { vm.open(diary, spine[it]) }
             f?.let { vm.settled(diary, spine[it]) }
@@ -161,7 +171,7 @@ fun BinderScreen(diaryId: String, onClose: () -> Unit, openToday: Boolean = fals
     LaunchedEffect(spine, currentKey, two) {
         val i = spine.indexOfFirst { it.key == currentKey }
         if (i < 0) return@LaunchedEffect
-        focusSide = i % per
+        focusSide = sideOf(i)
         if (spreadOf(i) != pager.currentPage) pager.scrollToPage(spreadOf(i))
     }
     LaunchedEffect(note) {
@@ -216,6 +226,10 @@ fun BinderScreen(diaryId: String, onClose: () -> Unit, openToday: Boolean = fals
                     Box {
                         IconButton({ menu = true }) { Icon(Icons.Default.MoreHoriz, "속지 메뉴") }
                         DropdownMenu(menu, { menu = false }) {
+                            DropdownMenuItem({ Text("위젯 추가 · 다시 만들기") }, {
+                                menu = false
+                                showWidgets = true
+                            }, enabled = active != null)
                             if (current?.kind == PageKind.WEEKLY) DropdownMenuItem({ Text("이 주에 데일리 끼우기") }, { menu = false; dailyPick = true })
                             if (current?.kind == PageKind.FREE) {
                                 DropdownMenuItem({ Text("제목 바꾸기") }, { menu = false; renameOf = current })
@@ -334,6 +348,22 @@ fun BinderScreen(diaryId: String, onClose: () -> Unit, openToday: Boolean = fals
     }
 
     if (dockChooser) DockChooser(dock, pinned, onDock = { prefs.setDock(it) }, onPinned = { prefs.setPinned(it) }, onDismiss = { dockChooser = false })
+
+    if (showWidgets) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { showWidgets = false },
+        title = { Text("위젯 추가") },
+        text = {
+            androidx.compose.foundation.lazy.LazyColumn(Modifier.width(300.dp).heightIn(max = 360.dp)) {
+                app.paperdiary.ui.page.WIDGET_MENU.forEach { (type, label) ->
+                    item { TextButton({
+                        showWidgets = false
+                        active?.addWidget?.invoke(type)
+                    }, Modifier.fillMaxWidth()) { Text(label) } }
+                }
+            }
+        },
+        confirmButton = { TextButton({ showWidgets = false }) { Text("닫기") } }
+    )
 
     if (pickTemplate) TemplatePicker(onPick = { tpl ->
         pickTemplate = false

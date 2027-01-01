@@ -21,6 +21,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -115,9 +116,11 @@ fun SettingsScreen(onBack: () -> Unit) {
                     else OutlinedButton({ scope.launch { g.meta.setRetroStyle(s) } }) { Text(s.label) }
                 }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("먼슬리 일정을 가로 바로 연결", Modifier.weight(1f))
-                Switch(monthBars, { scope.launch { g.meta.setMonthBars(it) } })
+            Row(Modifier.toggleable(monthBars, role = androidx.compose.ui.semantics.Role.Switch) { checked ->
+                scope.launch { g.meta.setMonthBars(checked) }
+            }, verticalAlignment = Alignment.CenterVertically) {
+                Text("먼슬리 일정 · " + if (monthBars) "가로 바" else "날짜별 표시", Modifier.weight(1f))
+                Switch(monthBars, null)
             }
             Text("앱 열 때 오늘 속지로 이동")
             Switch(openToday, { scope.launch { g.meta.setOpenToday(it) } })

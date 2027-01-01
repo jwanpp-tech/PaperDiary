@@ -76,7 +76,7 @@ enum class WidgetType {
     /** 고를 수 있는 크기 (칸 수) */
     val sizes: List<Pair<Int, Int>> get() = when (this) {
         WEEK_LEFT, WEEK_RIGHT -> listOf(2 to 6)
-        MONTH_CAL -> listOf(4 to 4, 4 to 5)
+        MONTH_CAL -> listOf(4 to 4, 4 to 5, 4 to 6)
         DAY_TIMELINE -> listOf(2 to 6, 1 to 6)
         TODO -> listOf(2 to 2, 2 to 3, 4 to 3, 4 to 6)
         HABIT -> listOf(4 to 2, 4 to 3)

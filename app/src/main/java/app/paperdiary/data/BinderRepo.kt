@@ -125,7 +125,7 @@ class BinderRepo(private val db: AppDatabase, private val weekStart: StateFlow<D
             )
             copyLayout(id, tpl.layout)
             tpl.second?.let { right ->                                 // 두 쪽 템플릿: 같은 묶음에서 바로 뒤
-                val key2 = "F" + uuid(); val id2 = "${d.id}:$key2"
+                val key2 = key + "_R"; val id2 = "${d.id}:$key2"
                 val next = dao.nextFreeSort(d.id, at.anchorKey, at.sortKey)
                 dao.insertPage(
                     PageEntity(

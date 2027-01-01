@@ -64,10 +64,10 @@ import app.paperdiary.data.db.WidgetType
 import app.paperdiary.ui.theme.PaperColors
 import app.paperdiary.ui.theme.PaperShapes
 
-private val WIDGET_MENU = listOf(
+internal val WIDGET_MENU = listOf(
     WidgetType.TODO to "할 일", WidgetType.HABIT to "습관", WidgetType.POMODORO to "뽀모도로",
     WidgetType.MINI_CAL to "미니 달력", WidgetType.MEMO to "메모", WidgetType.PHOTO to "사진", WidgetType.POLAROID to "폴라로이드",
-    WidgetType.MONTH_CAL to "월간 일정", WidgetType.WEEK_LEFT to "주간 일정", WidgetType.DAY_TIMELINE to "하루 일정",
+    WidgetType.MONTH_CAL to "월간 일정", WidgetType.WEEK_LEFT to "주간 일정 (왼쪽)", WidgetType.WEEK_RIGHT to "주간 일정 (오른쪽)", WidgetType.DAY_TIMELINE to "하루 일정",
     // v10 위클리 올인원 블록 (한 번에 넣으려면 템플릿 '위클리 올인원')
     WidgetType.WEEK_ROWS_L to "날짜 줄 (좌 3일)", WidgetType.WEEK_ROWS_R to "날짜 줄 (우 4일)",
     WidgetType.CHECKLIST to "체크리스트", WidgetType.WISHLIST to "위시리스트", WidgetType.HABIT_WEEK to "해빗 (주간)",
@@ -163,10 +163,11 @@ fun Toolbar(
             Box {
                 ToolKey(false, { widgetMenu = true }, enabled = a != null) { Icon(Icons.Default.Widgets, "위젯 넣기") }
                 DropdownMenu(widgetMenu, { widgetMenu = false }) {
+                    DropdownMenuItem({ Text("주간 일정 (양쪽)") }, { widgetMenu = false; a?.vm?.addWeek() })
                     WIDGET_MENU.forEach { (t, label) ->
                         DropdownMenuItem({ Text(label) }, {
                             widgetMenu = false
-                            if (t == WidgetType.WEEK_LEFT) a?.vm?.addWeek() else a?.addWidget?.invoke(t)   // 주간 = 왼쪽·오른쪽 두 장
+                            a?.addWidget?.invoke(t)
                         })
                     }
                 }

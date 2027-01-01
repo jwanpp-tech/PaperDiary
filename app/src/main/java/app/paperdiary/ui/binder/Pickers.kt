@@ -79,7 +79,7 @@ fun TemplatePicker(onPick: (TemplateChoice) -> Unit, onDismiss: () -> Unit) {
         }
         val list = when (tab) {
             0 -> mine.take(6)          // 최근 쓴 내 템플릿 (기본 템플릿은 늘 '기본' 탭에)
-            1 -> g.templates.builtins
+            1 -> g.templates.builtins.sortedBy { if (it.name in setOf("먼슬리", "체크리스트", "위클리 올인원")) 0 else 1 }
             else -> mine
         }
         if (tab == 2) Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -94,7 +94,7 @@ fun TemplatePicker(onPick: (TemplateChoice) -> Unit, onDismiss: () -> Unit) {
                     Canvas(Modifier.fillMaxWidth().aspectRatio(148f / 210f).border(1.dp, PaperColors.Line).background(PaperColors.Paper)) {
                         drawPaper(t.background, t.art, size.width / 148f, null)   // 미리보기 썸네일
                     }
-                    Text(t.name, maxLines = 1)
+                    Text(t.name, maxLines = 2)
                 }
             }
         }
